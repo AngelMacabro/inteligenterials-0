@@ -1,4 +1,4 @@
-import { generatePbrMaps, type PbrPipelineCache } from './pbrPipeline';
+import { generatePbrMaps, type AiDepthInput, type PbrPipelineCache } from './pbrPipeline';
 import type { TransferableMaps, WorkerResponse } from './pbrWorker';
 import type { GeneratedMaps, MaterialParams } from './types';
 
@@ -27,6 +27,7 @@ export class PbrWorkerClient {
   private currentSourceRgba: Uint8ClampedArray | null = null;
   private currentWidth = 0;
   private currentHeight = 0;
+  private currentAiDepth: AiDepthInput | null = null;
 
   private nextJobId = 1;
   private previewInFlight = false;
@@ -52,18 +53,35 @@ export class PbrWorkerClient {
 
   private syncCache: PbrPipelineCache = {};
 
-  constructor() {
-    if (typeof Worker !== 'undefined') {
+  constructor(workerFactory?: () => Worker) {
+    if (workerFactory) {
+      this.worker = workerFactory();
+    } else if (typeof Worker !== 'undefined') {
       try {
         this.worker = new Worker(new URL('./pbrWorker.ts', import.meta.url), {
           type: 'module',
         });
-        this.worker.onmessage = (ev: MessageEvent<WorkerResponse>) => {
-          this.handleMessage(ev.data);
-        };
       } catch {
         this.worker = null;
       }
+    }
+
+    if (this.worker) {
+      this.worker.onmessage = (ev: MessageEvent<WorkerResponse>) => {
+        this.handleMessage(ev.data);
+      };
+      this.worker.onerror = (ev: ErrorEvent) => {
+        const err = new Error(ev.message || 'PBR worker crashed');
+        if (this.activePreviewJob) {
+          this.activePreviewJob.resolve(null);
+          this.activePreviewJob = null;
+        }
+        this.previewInFlight = false;
+        this.exportResolvers.forEach(({ reject }) => reject(err));
+        this.exportResolvers.clear();
+        this.worker?.terminate();
+        this.worker = null;
+      };
     }
   }
 
@@ -80,6 +98,16 @@ export class PbrWorkerClient {
       } else {
         this.previewInFlight = false;
       }
+      this.flushPendingPreview();
+      return;
+    }
+
+    if (msg.type === 'cancelled') {
+      if (this.activePreviewJob && this.activePreviewJob.jobId === msg.jobId) {
+        this.activePreviewJob.resolve(null);
+        this.activePreviewJob = null;
+      }
+      this.previewInFlight = false;
       this.flushPendingPreview();
       return;
     }
@@ -146,11 +174,17 @@ export class PbrWorkerClient {
     this.currentSourceRgba = sourceRgba;
     this.currentWidth = width;
     this.currentHeight = height;
+    this.currentAiDepth = null;
     this.syncCache = {};
 
     if (this.pendingPreview) {
       this.pendingPreview.resolve(null);
       this.pendingPreview = null;
+    }
+
+    if (this.activePreviewJob) {
+      this.activePreviewJob.resolve(null);
+      this.activePreviewJob = null;
     }
 
     if (this.worker) {
@@ -168,6 +202,33 @@ export class PbrWorkerClient {
     }
   }
 
+  setAiDepth(aiDepth: AiDepthInput | null): void {
+    this.currentAiDepth = aiDepth;
+    if (this.worker) {
+      if (aiDepth) {
+        const copy = aiDepth.data.slice();
+        this.worker.postMessage(
+          {
+            type: 'setAiDepth',
+            sourceId: this.sourceId,
+            width: aiDepth.width,
+            height: aiDepth.height,
+            buffer: copy.buffer,
+          },
+          [copy.buffer]
+        );
+      } else {
+        this.worker.postMessage({
+          type: 'setAiDepth',
+          sourceId: this.sourceId,
+          width: 0,
+          height: 0,
+          buffer: null,
+        });
+      }
+    }
+  }
+
   generatePreview(
     params: MaterialParams
   ): Promise<{ maps: GeneratedMaps; computeTimeMs: number } | null> {
@@ -182,7 +243,8 @@ export class PbrWorkerClient {
         this.currentWidth,
         this.currentHeight,
         params,
-        this.syncCache
+        this.syncCache,
+        this.currentAiDepth
       );
       return Promise.resolve({
         maps,
@@ -206,14 +268,20 @@ export class PbrWorkerClient {
     sourceRgba: Uint8ClampedArray,
     width: number,
     height: number,
-    params: MaterialParams
+    params: MaterialParams,
+    aiDepth: AiDepthInput | null = null
   ): Promise<GeneratedMaps> {
     if (!this.worker) {
-      return Promise.resolve(generatePbrMaps(sourceRgba, width, height, params));
+      return Promise.resolve(
+        generatePbrMaps(sourceRgba, width, height, params, undefined, aiDepth)
+      );
     }
 
     const jobId = this.nextJobId++;
     const copy = sourceRgba.slice();
+    const aiCopy = aiDepth ? aiDepth.data.slice() : null;
+    const transfers: Transferable[] = [copy.buffer];
+    if (aiCopy) transfers.push(aiCopy.buffer);
 
     return new Promise((resolve, reject) => {
       this.exportResolvers.set(jobId, { sourceRef: sourceRgba, resolve, reject });
@@ -224,9 +292,12 @@ export class PbrWorkerClient {
           width,
           height,
           buffer: copy.buffer,
+          aiDepthWidth: aiDepth?.width,
+          aiDepthHeight: aiDepth?.height,
+          aiDepthBuffer: aiCopy?.buffer,
           params,
         },
-        [copy.buffer]
+        transfers
       );
     });
   }
@@ -235,6 +306,11 @@ export class PbrWorkerClient {
     if (this.pendingPreview) {
       this.pendingPreview.resolve(null);
       this.pendingPreview = null;
+    }
+
+    if (this.activePreviewJob) {
+      this.activePreviewJob.resolve(null);
+      this.activePreviewJob = null;
     }
     this.exportResolvers.forEach(({ reject }) => reject(new Error('Worker disposed')));
     this.exportResolvers.clear();

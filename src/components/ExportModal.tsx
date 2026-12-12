@@ -39,7 +39,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 }) => {
   const { t } = useI18n();
   const [materialName, setMaterialName] = useState(defaultMaterialName);
-  const [resolution, setResolution] = useState<512 | 1024 | 2048>(1024);
+  const [resolution, setResolution] = useState<512 | 1024 | 2048 | 4096>(1024);
   const [format, setFormat] = useState<'png' | 'webp'>('png');
   const [normalFormat, setNormalFormat] = useState<NormalFormat>(defaultNormalFormat);
   const [godotUseOrm, setGodotUseOrm] = useState(true);
@@ -183,8 +183,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 <span className="block text-xs font-medium text-slate-300 mb-1.5">
                   {t.exportModal.resolution}
                 </span>
-                <div className="grid grid-cols-3 gap-1 bg-[#0c0f16] p-1 rounded-lg border border-[#242b3d]">
-                  {([512, 1024, 2048] as const).map((r) => (
+                <div className="grid grid-cols-4 gap-1 bg-[#0c0f16] p-1 rounded-lg border border-[#242b3d]">
+                  {([512, 1024, 2048, 4096] as const).map((r) => (
                     <button
                       key={r}
                       type="button"
@@ -195,7 +195,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
                     >
-                      {r}px
+                      {r === 4096 ? '4K' : r === 2048 ? '2K' : `${r}px`}
                     </button>
                   ))}
                 </div>

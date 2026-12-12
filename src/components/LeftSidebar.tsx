@@ -8,9 +8,17 @@ import {
   Check,
   Grid2x2,
   Layers,
+  Sparkles,
+  Loader2,
+  X,
 } from 'lucide-react';
 import { useI18n } from '../i18n/LanguageContext';
-import type { GeneratedMaps, MapChannel, MaterialPreset } from '../engine/types';
+import type {
+  AiDepthStatus,
+  GeneratedMaps,
+  MapChannel,
+  MaterialPreset,
+} from '../engine/types';
 
 interface MiniMapThumbProps {
   label: string;
@@ -87,6 +95,10 @@ interface LeftSidebarProps {
   maps: GeneratedMaps | null;
   selectedMap: MapChannel;
   onSelectMap: (ch: MapChannel) => void;
+  aiStatus: AiDepthStatus;
+  hasAiDepth: boolean;
+  onEstimateAiDepth: () => void;
+  onClearAiDepth: () => void;
 }
 
 export const LeftSidebar: React.FC<LeftSidebarProps> = ({
@@ -107,6 +119,10 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   maps,
   selectedMap,
   onSelectMap,
+  aiStatus,
+  hasAiDepth,
+  onEstimateAiDepth,
+  onClearAiDepth,
 }) => {
   const { t } = useI18n();
   const [dragging, setDragging] = useState(false);
@@ -214,6 +230,70 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             {seamlessEnabled && <Check className="w-2.5 h-2.5 stroke-[3]" />}
           </span>
         </button>
+
+        {/* AI Depth Estimation Card */}
+        <div className="mt-2.5 pt-2.5 border-t border-[#1e2330] space-y-1.5">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[11px] font-semibold text-emerald-300 flex items-center gap-1 truncate">
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{t.left.aiDepthTitle}</span>
+            </span>
+            {aiStatus.backend && hasAiDepth && (
+              <span className="text-[9px] uppercase font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">
+                {aiStatus.backend}
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={aiStatus.state === 'loading' || aiStatus.state === 'running'}
+              onClick={onEstimateAiDepth}
+              className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-xs font-medium text-emerald-200 transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+            >
+              {aiStatus.state === 'loading' || aiStatus.state === 'running' ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  <span className="truncate">
+                    {aiStatus.state === 'loading'
+                      ? `${t.left.aiDepthLoading} ${aiStatus.progress}%`
+                      : t.left.aiDepthRunning}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span>{hasAiDepth ? t.left.aiDepthRecompute : t.left.aiDepthBtn}</span>
+                </>
+              )}
+            </button>
+
+            {hasAiDepth && (
+              <button
+                type="button"
+                onClick={onClearAiDepth}
+                title={t.left.aiDepthClear}
+                className="p-1.5 rounded-md bg-[#1a1f2b] hover:bg-rose-500/20 border border-[#2a3144] hover:border-rose-500/40 text-slate-300 hover:text-rose-200 transition-colors cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          {(aiStatus.state === 'loading' || aiStatus.state === 'running') && (
+            <div className="w-full h-1.5 rounded-full bg-[#0d1017] overflow-hidden border border-[#222837]">
+              <div
+                className="h-full bg-emerald-400 transition-all duration-200"
+                style={{
+                  width: `${aiStatus.state === 'running' ? 100 : Math.max(8, aiStatus.progress)}%`,
+                }}
+              />
+            </div>
+          )}
+
+          <p className="text-[10px] text-slate-500 leading-snug">{t.left.aiDepthHint}</p>
+        </div>
       </div>
 
       {/* Presets */}

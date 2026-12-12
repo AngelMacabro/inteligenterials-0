@@ -1,4 +1,4 @@
-import { generatePbrMaps, type PbrPipelineCache } from './pbrPipeline';
+import { generatePbrMaps, type AiDepthInput, type PbrPipelineCache } from './pbrPipeline';
 import type { MaterialParams } from './types';
 
 export type WorkerRequest =
@@ -8,6 +8,13 @@ export type WorkerRequest =
       width: number;
       height: number;
       buffer: ArrayBuffer;
+    }
+  | {
+      type: 'setAiDepth';
+      sourceId: number;
+      width: number;
+      height: number;
+      buffer: ArrayBuffer | null;
     }
   | {
       type: 'generate';
@@ -21,6 +28,9 @@ export type WorkerRequest =
       width: number;
       height: number;
       buffer: ArrayBuffer;
+      aiDepthWidth?: number;
+      aiDepthHeight?: number;
+      aiDepthBuffer?: ArrayBuffer;
       params: MaterialParams;
     };
 
@@ -45,6 +55,10 @@ export type WorkerResponse =
       maps: TransferableMaps;
     }
   | {
+      type: 'cancelled';
+      jobId: number;
+    }
+  | {
       type: 'exportResult';
       jobId: number;
       maps: TransferableMaps;
@@ -59,6 +73,7 @@ let currentSourceId = -1;
 let currentSourceRgba: Uint8ClampedArray | null = null;
 let currentWidth = 0;
 let currentHeight = 0;
+let currentAiDepth: AiDepthInput | null = null;
 let previewCache: PbrPipelineCache = {};
 
 const ctx = self as unknown as {
@@ -75,12 +90,26 @@ ctx.onmessage = (ev: MessageEvent<WorkerRequest>) => {
       currentWidth = msg.width;
       currentHeight = msg.height;
       currentSourceRgba = new Uint8ClampedArray(msg.buffer);
+      currentAiDepth = null;
       previewCache = {};
+      return;
+    }
+
+    if (msg.type === 'setAiDepth') {
+      if (msg.sourceId !== currentSourceId) return;
+      currentAiDepth = msg.buffer
+        ? {
+            data: new Float32Array(msg.buffer),
+            width: msg.width,
+            height: msg.height,
+          }
+        : null;
       return;
     }
 
     if (msg.type === 'generate') {
       if (!currentSourceRgba || msg.sourceId !== currentSourceId) {
+        ctx.postMessage({ type: 'cancelled', jobId: msg.jobId });
         return;
       }
       const t0 = performance.now();
@@ -89,7 +118,8 @@ ctx.onmessage = (ev: MessageEvent<WorkerRequest>) => {
         currentWidth,
         currentHeight,
         msg.params,
-        previewCache
+        previewCache,
+        currentAiDepth
       );
       const computeTimeMs = Math.round(performance.now() - t0);
 
@@ -139,7 +169,22 @@ ctx.onmessage = (ev: MessageEvent<WorkerRequest>) => {
 
     if (msg.type === 'export') {
       const src = new Uint8ClampedArray(msg.buffer);
-      const out = generatePbrMaps(src, msg.width, msg.height, msg.params);
+      const exportAiDepth: AiDepthInput | null =
+        msg.aiDepthBuffer && msg.aiDepthWidth && msg.aiDepthHeight
+          ? {
+              data: new Float32Array(msg.aiDepthBuffer),
+              width: msg.aiDepthWidth,
+              height: msg.aiDepthHeight,
+            }
+          : null;
+      const out = generatePbrMaps(
+        src,
+        msg.width,
+        msg.height,
+        msg.params,
+        undefined,
+        exportAiDepth
+      );
 
       const payload: TransferableMaps = {
         width: out.width,

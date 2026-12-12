@@ -18,10 +18,15 @@ import {
   serializePresetJson,
 } from './engine/presets';
 import { PbrWorkerClient } from './engine/workerClient';
+import { GpuPbrEngine } from './engine/gpuPbrEngine';
+import { AiDepthClient } from './engine/aiDepthClient';
+import type { AiDepthInput } from './engine/pbrPipeline';
 import { loadImageFromFile, resizeImageToRgba } from './engine/imageIO';
 import { createSampleTextureCanvas, type SampleTextureId } from './engine/sampleTextures';
 import { exportBundle, triggerDownload, type ExportBundleType } from './engine/exporters';
 import type {
+  AiDepthStatus,
+  ComputeEngineMode,
   ExportOptions,
   GeneratedMaps,
   MapChannel,
@@ -29,6 +34,7 @@ import type {
   MaterialPreset,
   PreviewMeshType,
   ViewMode,
+  WorkResolution,
 } from './engine/types';
 
 interface ToastState {
@@ -52,10 +58,21 @@ const StudioWorkspace: React.FC = () => {
   });
   const [materialBaseName, setMaterialBaseName] = useState<string>('brick_wall');
 
-  const [workResolution, setWorkResolution] = useState<256 | 512 | 1024>(512);
+  const [workResolution, setWorkResolution] = useState<WorkResolution>(512);
+  const [gpuSupported] = useState<boolean>(() => GpuPbrEngine.isSupported());
+  const [computeEngine, setComputeEngine] = useState<ComputeEngineMode>(() =>
+    GpuPbrEngine.isSupported() ? 'gpu' : 'cpu'
+  );
   const [viewMode, setViewMode] = useState<ViewMode>('split');
   const [selectedMap, setSelectedMap] = useState<MapChannel>('albedo');
   const [meshType, setMeshType] = useState<PreviewMeshType>('sphere');
+
+  const [aiDepth, setAiDepth] = useState<AiDepthInput | null>(null);
+  const [aiStatus, setAiStatus] = useState<AiDepthStatus>({
+    state: 'idle',
+    progress: 0,
+    backend: null,
+  });
 
   const [params, setParams] = useState<MaterialParams>(() =>
     cloneParams(initialPreset.params)
@@ -77,7 +94,16 @@ const StudioWorkspace: React.FC = () => {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const workerRef = useRef<PbrWorkerClient | null>(null);
+  const gpuRef = useRef<GpuPbrEngine | null>(null);
+  const aiClientRef = useRef<AiDepthClient | null>(null);
   const lastHistoryPushRef = useRef<number>(0);
+  const gpuRafIdRef = useRef<number | null>(null);
+  const latestGpuReqRef = useRef<{
+    sourceRgba: Uint8ClampedArray;
+    resolution: WorkResolution;
+    params: MaterialParams;
+    aiDepth: AiDepthInput | null;
+  } | null>(null);
 
   const showToast = useCallback((message: string, tone: 'info' | 'error' = 'info') => {
     const id = Date.now();
@@ -107,6 +133,8 @@ const StudioWorkspace: React.FC = () => {
         ctx.drawImage(el, sx, sy, side, side, 0, 0, 128, 128);
         setSourceThumbUrl(thumb.toDataURL('image/png'));
       }
+      setAiDepth(null);
+      setAiStatus({ state: 'idle', progress: 0, backend: null });
     },
     []
   );
@@ -180,15 +208,36 @@ const StudioWorkspace: React.FC = () => {
     return resizeImageToRgba(sourceElement, workResolution);
   }, [sourceElement, workResolution]);
 
-  // Manage background PBR Worker lifecycle
+  // Manage background PBR Worker + GPU Engine + AI Depth Client lifecycles
   useEffect(() => {
     const client = new PbrWorkerClient();
     workerRef.current = client;
+
+    if (gpuSupported) {
+      try {
+        gpuRef.current = new GpuPbrEngine();
+      } catch {
+        gpuRef.current = null;
+        setComputeEngine('cpu');
+      }
+    }
+
+    const aiClient = new AiDepthClient();
+    aiClientRef.current = aiClient;
+
     return () => {
+      if (gpuRafIdRef.current !== null) {
+        cancelAnimationFrame(gpuRafIdRef.current);
+        gpuRafIdRef.current = null;
+      }
       client.dispose();
       workerRef.current = null;
+      gpuRef.current?.dispose();
+      gpuRef.current = null;
+      aiClient.dispose();
+      aiClientRef.current = null;
     };
-  }, []);
+  }, [gpuSupported]);
 
   // Push new source buffer to Worker when image or resolution changes
   useEffect(() => {
@@ -196,9 +245,56 @@ const StudioWorkspace: React.FC = () => {
     workerRef.current.setSource(sourceRgba, workResolution, workResolution);
   }, [sourceRgba, workResolution]);
 
-  // Run Smart PBR pipeline in background Web Worker (non-blocking)
+  // Push AI depth map to Worker when estimated or cleared
   useEffect(() => {
     if (!sourceRgba || !workerRef.current) return;
+    workerRef.current.setAiDepth(aiDepth);
+  }, [sourceRgba, workResolution, aiDepth]);
+
+  // Run Smart PBR pipeline via non-starving GPU RAF coalescer or background CPU Worker
+  useEffect(() => {
+    if (!sourceRgba) return;
+
+    if (computeEngine === 'gpu' && gpuRef.current) {
+      latestGpuReqRef.current = {
+        sourceRgba,
+        resolution: workResolution,
+        params,
+        aiDepth,
+      };
+      if (gpuRafIdRef.current === null) {
+        gpuRafIdRef.current = requestAnimationFrame(() => {
+          gpuRafIdRef.current = null;
+          const req = latestGpuReqRef.current;
+          if (!req || !gpuRef.current) return;
+          try {
+            const t0 = performance.now();
+            const result = gpuRef.current.generate(
+              req.sourceRgba,
+              req.resolution,
+              req.resolution,
+              req.params,
+              req.aiDepth
+            );
+            const dt = Math.round(performance.now() - t0);
+            setMaps(result);
+            setComputeTimeMs(dt);
+          } catch (err) {
+            console.warn('GPU PBR failed, falling back to CPU Worker:', err);
+            setComputeEngine('cpu');
+            showToast(t.toasts.gpuFallback);
+          }
+        });
+      }
+      return;
+    }
+
+    if (gpuRafIdRef.current !== null) {
+      cancelAnimationFrame(gpuRafIdRef.current);
+      gpuRafIdRef.current = null;
+    }
+
+    if (!workerRef.current) return;
     let cancelled = false;
     void workerRef.current.generatePreview(params).then((res) => {
       if (!cancelled && res) {
@@ -209,7 +305,51 @@ const StudioWorkspace: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [sourceRgba, workResolution, params]);
+  }, [sourceRgba, workResolution, params, computeEngine, aiDepth, showToast, t.toasts.gpuFallback]);
+
+  const handleEstimateAiDepth = useCallback(async () => {
+    if (!sourceElement || !aiClientRef.current) return;
+    if (aiStatus.state === 'loading' || aiStatus.state === 'running') return;
+
+    try {
+      setAiStatus({ state: 'loading', progress: 5, backend: null });
+      const aiSize = 512;
+      const rgba = resizeImageToRgba(sourceElement, aiSize);
+      const res = await aiClientRef.current.estimateDepth(
+        rgba,
+        aiSize,
+        aiSize,
+        params.preprocess.seamlessEnabled,
+        (progress, message) => {
+          setAiStatus({
+            state: progress >= 100 ? 'running' : 'loading',
+            progress,
+            backend: null,
+            message,
+          });
+        }
+      );
+      setAiDepth({ data: res.data, width: res.width, height: res.height });
+      setAiStatus({ state: 'ready', progress: 100, backend: res.backend });
+      showToast(t.toasts.aiDepthDone);
+    } catch (err) {
+      console.error(err);
+      setAiStatus({ state: 'error', progress: 0, backend: null });
+      showToast(t.toasts.aiDepthError, 'error');
+    }
+  }, [
+    aiStatus.state,
+    params.preprocess.seamlessEnabled,
+    showToast,
+    sourceElement,
+    t.toasts.aiDepthDone,
+    t.toasts.aiDepthError,
+  ]);
+
+  const handleClearAiDepth = useCallback(() => {
+    setAiDepth(null);
+    setAiStatus({ state: 'idle', progress: 0, backend: null });
+  }, []);
 
   // Update params with debounced Undo snapshot
   const updateParams = useCallback(
@@ -348,19 +488,38 @@ const StudioWorkspace: React.FC = () => {
           },
         };
 
-        const exportMaps =
+        let exportMaps: GeneratedMaps | null = null;
+        if (
           options.resolution === workResolution &&
           options.normalFormat === params.normal.format &&
           maps
-            ? maps
-            : workerRef.current
-              ? await workerRef.current.generateExport(
-                  resizeImageToRgba(sourceElement, options.resolution),
-                  options.resolution,
-                  options.resolution,
-                  exportParams
-                )
-              : null;
+        ) {
+          exportMaps = maps;
+        } else {
+          const resizedRgba = resizeImageToRgba(sourceElement, options.resolution);
+          if (computeEngine === 'gpu' && gpuRef.current) {
+            try {
+              exportMaps = gpuRef.current.generate(
+                resizedRgba,
+                options.resolution,
+                options.resolution,
+                exportParams,
+                aiDepth
+              );
+            } catch {
+              exportMaps = null;
+            }
+          }
+          if (!exportMaps && workerRef.current) {
+            exportMaps = await workerRef.current.generateExport(
+              resizedRgba,
+              options.resolution,
+              options.resolution,
+              exportParams,
+              aiDepth
+            );
+          }
+        }
 
         if (!exportMaps) return;
 
@@ -375,6 +534,8 @@ const StudioWorkspace: React.FC = () => {
       maps,
       meshType,
       params,
+      aiDepth,
+      computeEngine,
       showToast,
       sourceElement,
       t.toasts.exportError,
@@ -402,6 +563,9 @@ const StudioWorkspace: React.FC = () => {
         onViewModeChange={setViewMode}
         workResolution={workResolution}
         onResolutionChange={setWorkResolution}
+        computeEngine={computeEngine}
+        gpuSupported={gpuSupported}
+        onComputeEngineChange={setComputeEngine}
         computeTimeMs={computeTimeMs}
         canUndo={history.past.length > 0}
         canRedo={history.future.length > 0}
@@ -440,33 +604,36 @@ const StudioWorkspace: React.FC = () => {
           maps={maps}
           selectedMap={selectedMap}
           onSelectMap={handleSelectMapFromSidebar}
+          aiStatus={aiStatus}
+          hasAiDepth={Boolean(aiDepth)}
+          onEstimateAiDepth={() => void handleEstimateAiDepth()}
+          onClearAiDepth={handleClearAiDepth}
         />
 
         {/* Center Stage */}
         <section className="flex-1 min-w-0 min-h-0 flex overflow-hidden">
-          {viewMode === '3d' && (
-            <Viewport3D
-              maps={maps}
-              normalFormat={params.normal.format}
-              meshType={meshType}
-              onMeshTypeChange={setMeshType}
-            />
-          )}
-
-          {viewMode === 'split' && (
-            <div className="flex-1 min-w-0 min-h-0 grid grid-cols-1 lg:grid-cols-2">
+          {viewMode !== '2d' && (
+            <div
+              className={`flex-1 min-w-0 min-h-0 ${
+                viewMode === 'split'
+                  ? 'grid grid-cols-1 lg:grid-cols-2'
+                  : 'flex'
+              }`}
+            >
               <Viewport3D
                 maps={maps}
                 normalFormat={params.normal.format}
                 meshType={meshType}
                 onMeshTypeChange={setMeshType}
               />
-              <MapInspector2D
-                maps={maps}
-                selectedMap={selectedMap}
-                onSelectMap={setSelectedMap}
-                materialName={materialBaseName}
-              />
+              {viewMode === 'split' && (
+                <MapInspector2D
+                  maps={maps}
+                  selectedMap={selectedMap}
+                  onSelectMap={setSelectedMap}
+                  materialName={materialBaseName}
+                />
+              )}
             </div>
           )}
 
@@ -479,7 +646,13 @@ const StudioWorkspace: React.FC = () => {
           )}
         </section>
 
-        <RightInspector params={params} onChange={updateParams} />
+        <RightInspector
+          params={params}
+          hasAiDepth={Boolean(aiDepth)}
+          aiDepthBusy={aiStatus.state === 'loading' || aiStatus.state === 'running'}
+          onTriggerAiDepth={() => void handleEstimateAiDepth()}
+          onChange={updateParams}
+        />
       </main>
 
       <ExportModal

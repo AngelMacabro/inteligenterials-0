@@ -11,6 +11,7 @@ import {
   toroidalFbm,
   wrapIndex,
 } from './filters';
+import { resampleFloatField } from './aiDepthUtils';
 import type {
   GeneratedMaps,
   MaterialParams,
@@ -42,8 +43,15 @@ export interface GeometryStageResult {
   scratchField: Float32Array | null;
 }
 
+export interface AiDepthInput {
+  data: Float32Array;
+  width: number;
+  height: number;
+}
+
 export interface PbrPipelineCache {
   sourceRef?: Uint8ClampedArray;
+  aiDepthRef?: Float32Array | null;
   width?: number;
   height?: number;
   preprocessKey?: string;
@@ -433,7 +441,8 @@ export function runGeometryStage(
   microDetailScale: number,
   scratchAmount = 0,
   scratchAngle = 15,
-  scratchScale = 18
+  scratchScale = 18,
+  aiDepth: AiDepthInput | null = null
 ): GeometryStageResult {
   const w = pre.width;
   const h = pre.height;
@@ -482,10 +491,23 @@ export function runGeometryStage(
 
   const heightField = new Float32Array(count);
   const detailBalance = clamp01(heightParams.detailBalance);
+  const useAiDepth = Boolean(aiDepth && heightParams.aiDepthBlend > 0.001);
+  const aiResampled =
+    useAiDepth && aiDepth
+      ? resampleFloatField(aiDepth.data, aiDepth.width, aiDepth.height, w, h)
+      : null;
 
   for (let i = 0; i < count; i++) {
     const fineDetail = smoothedBase[i] - broadBase[i];
-    const balanced = lerp(broadBase[i], smoothedBase[i] + fineDetail * 0.45, detailBalance);
+    let balanced = lerp(broadBase[i], smoothedBase[i] + fineDetail * 0.45, detailBalance);
+    if (aiResampled) {
+      let aiVal = aiResampled[i];
+      if (heightParams.invert) {
+        aiVal = 1 - aiVal;
+      }
+      const aiFused = clamp01(aiVal + fineDetail * heightParams.aiDetailPreserve);
+      balanced = lerp(balanced, aiFused, heightParams.aiDepthBlend);
+    }
     const shaped = clamp01(
       (balanced - 0.5) * heightParams.contrast + 0.5 + heightParams.brightness
     );
@@ -911,7 +933,8 @@ export function generatePbrMaps(
   width: number,
   height: number,
   params: MaterialParams,
-  cache?: PbrPipelineCache
+  cache?: PbrPipelineCache,
+  aiDepth: AiDepthInput | null = null
 ): GeneratedMaps {
   const preKey = stableKey(params.preprocess);
   const geoKey = stableKey({
@@ -931,6 +954,8 @@ export function generatePbrMaps(
     cache.width === width &&
     cache.height === height;
 
+  const sameAiDepth = cache ? cache.aiDepthRef === (aiDepth?.data ?? null) : false;
+
   let preResult: PreprocessStageResult;
   let preChanged = true;
 
@@ -949,7 +974,13 @@ export function generatePbrMaps(
   }
 
   let geoResult: GeometryStageResult;
-  if (!preChanged && sameSource && cache.geometryKey === geoKey && cache.geometryResult) {
+  if (
+    !preChanged &&
+    sameSource &&
+    sameAiDepth &&
+    cache.geometryKey === geoKey &&
+    cache.geometryResult
+  ) {
     geoResult = cache.geometryResult;
   } else {
     geoResult = runGeometryStage(
@@ -961,9 +992,11 @@ export function generatePbrMaps(
       params.smart.microDetailScale,
       params.smart.scratchAmount,
       params.smart.scratchAngle,
-      params.smart.scratchScale
+      params.smart.scratchScale,
+      aiDepth
     );
     if (cache) {
+      cache.aiDepthRef = aiDepth?.data ?? null;
       cache.geometryKey = geoKey;
       cache.geometryResult = geoResult;
     }

@@ -21,6 +21,8 @@ export const DEFAULT_PARAMS: MaterialParams = {
     brightness: 0,
     blur: 0.5,
     detailBalance: 0.55,
+    aiDepthBlend: 0.8,
+    aiDetailPreserve: 0.45,
   },
   normal: {
     strength: 2.4,

@@ -16,6 +16,9 @@ export interface TranslationDict {
     viewSplit: string;
     view2d: string;
     pasteHint: string;
+    engineGpu: string;
+    engineCpu: string;
+    engineTooltip: string;
   };
   samples: {
     brick: string;
@@ -38,6 +41,14 @@ export interface TranslationDict {
     mapsTitle: string;
     clickToInspect: string;
     customBadge: string;
+    aiDepthTitle: string;
+    aiDepthBtn: string;
+    aiDepthRecompute: string;
+    aiDepthClear: string;
+    aiDepthLoading: string;
+    aiDepthRunning: string;
+    aiDepthReady: string;
+    aiDepthHint: string;
   };
   presets: {
     standard: { name: string; desc: string };
@@ -84,6 +95,8 @@ export interface TranslationDict {
     invert: string;
     blur: string;
     detailBalance: string;
+    aiDepthBlend: string;
+    aiDetailPreserve: string;
     normalSection: string;
     strength: string;
     detailSharpness: string;
@@ -216,6 +229,9 @@ export interface TranslationDict {
     exportSuccess: string;
     exportError: string;
     invalidImage: string;
+    aiDepthDone: string;
+    aiDepthError: string;
+    gpuFallback: string;
   };
 }
 
@@ -236,6 +252,9 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       viewSplit: 'Dividido',
       view2d: 'Grilla 2D',
       pasteHint: 'También puedes arrastrar o pegar (Ctrl+V) una imagen',
+      engineGpu: 'GPU WebGL2',
+      engineCpu: 'CPU Worker',
+      engineTooltip: 'Alternar motor de render PBR entre WebGL2 GPU (2K/4K) y CPU Worker',
     },
     samples: {
       brick: 'Ladrillo Rojo',
@@ -258,6 +277,14 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       mapsTitle: 'Mapas Generados',
       clickToInspect: 'Clic para inspeccionar',
       customBadge: 'Propio',
+      aiDepthTitle: 'Altura por IA (Depth Anything V2)',
+      aiDepthBtn: 'Estimar Altura con IA',
+      aiDepthRecompute: 'Recalcular IA',
+      aiDepthClear: 'Quitar',
+      aiDepthLoading: 'Cargando modelo ONNX',
+      aiDepthRunning: 'Infiriendo profundidad...',
+      aiDepthReady: 'Altura IA activa',
+      aiDepthHint: 'Separa relieve real de colores oscuros o sombras (se descarga 1 vez en caché).',
     },
     presets: {
       standard: {
@@ -334,6 +361,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       invert: 'Invertir',
       blur: 'Suavizado',
       detailBalance: 'Balance Detalle / Forma',
+      aiDepthBlend: 'Mezcla Profundidad IA',
+      aiDetailPreserve: 'Micro-Detalle Luminancia',
       normalSection: 'Mapa Normal Multi-Escala',
       strength: 'Fuerza / Profundidad',
       detailSharpness: 'Micro-Detalles',
@@ -466,6 +495,9 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       exportSuccess: 'Exportación completada',
       exportError: 'Error al exportar el material',
       invalidImage: 'El archivo seleccionado no es una imagen válida',
+      aiDepthDone: 'Mapa de profundidad IA aplicado al relieve',
+      aiDepthError: 'No se pudo ejecutar la estimación de profundidad por IA',
+      gpuFallback: 'WebGL2 GPU no disponible para esta operación; usando CPU Worker',
     },
   },
   en: {
@@ -484,6 +516,9 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       viewSplit: 'Split',
       view2d: '2D Grid',
       pasteHint: 'You can also drag & drop or paste (Ctrl+V) an image',
+      engineGpu: 'WebGL2 GPU',
+      engineCpu: 'CPU Worker',
+      engineTooltip: 'Switch PBR compute engine between WebGL2 GPU (2K/4K) and CPU Worker',
     },
     samples: {
       brick: 'Red Brick Wall',
@@ -506,6 +541,14 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       mapsTitle: 'Generated Maps',
       clickToInspect: 'Click to inspect',
       customBadge: 'Custom',
+      aiDepthTitle: 'AI Height (Depth Anything V2)',
+      aiDepthBtn: 'Estimate Height with AI',
+      aiDepthRecompute: 'Recompute AI',
+      aiDepthClear: 'Clear',
+      aiDepthLoading: 'Loading ONNX model',
+      aiDepthRunning: 'Estimating depth...',
+      aiDepthReady: 'AI Height active',
+      aiDepthHint: 'Separates real geometry relief from dark pigments/shadows (cached locally once).',
     },
     presets: {
       standard: {
@@ -582,6 +625,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       invert: 'Invert',
       blur: 'Smoothing',
       detailBalance: 'Detail / Shape Balance',
+      aiDepthBlend: 'AI Depth Blend',
+      aiDetailPreserve: 'Preserve Fine Detail',
       normalSection: 'Multi-Scale Normal Map',
       strength: 'Strength / Depth',
       detailSharpness: 'Micro-Details',
@@ -714,6 +759,9 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       exportSuccess: 'Export completed',
       exportError: 'Failed to export material',
       invalidImage: 'Selected file is not a valid image',
+      aiDepthDone: 'AI depth map applied to height relief',
+      aiDepthError: 'Failed to run browser AI depth estimation',
+      gpuFallback: 'WebGL2 GPU unavailable for this step; falling back to CPU Worker',
     },
   },
 };

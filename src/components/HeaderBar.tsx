@@ -12,16 +12,20 @@ import {
   ChevronDown,
   Languages,
   Cpu,
+  Zap,
 } from 'lucide-react';
 import { useI18n } from '../i18n/LanguageContext';
-import type { ViewMode } from '../engine/types';
+import type { ComputeEngineMode, ViewMode, WorkResolution } from '../engine/types';
 import type { SampleTextureId } from '../engine/sampleTextures';
 
 interface HeaderBarProps {
   viewMode: ViewMode;
   onViewModeChange: (mode: ViewMode) => void;
-  workResolution: 256 | 512 | 1024;
-  onResolutionChange: (res: 256 | 512 | 1024) => void;
+  workResolution: WorkResolution;
+  onResolutionChange: (res: WorkResolution) => void;
+  computeEngine: ComputeEngineMode;
+  gpuSupported: boolean;
+  onComputeEngineChange: (mode: ComputeEngineMode) => void;
   computeTimeMs: number;
   canUndo: boolean;
   canRedo: boolean;
@@ -38,6 +42,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onViewModeChange,
   workResolution,
   onResolutionChange,
+  computeEngine,
+  gpuSupported,
+  onComputeEngineChange,
   computeTimeMs,
   canUndo,
   canRedo,
@@ -157,7 +164,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         </div>
 
         <div className="hidden md:flex items-center gap-1 bg-[#0d1017] p-0.5 rounded-lg border border-[#232838]">
-          {([256, 512, 1024] as const).map((res) => (
+          {([256, 512, 1024, 2048] as const).map((res) => (
             <button
               key={res}
               type="button"
@@ -169,18 +176,33 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               }`}
               title={`${t.app.resolution}: ${res}px`}
             >
-              {res}
+              {res === 2048 ? '2K' : res}
             </button>
           ))}
         </div>
 
-        <div
-          className="hidden xl:flex items-center gap-1 px-2 py-1 rounded bg-[#0e1118] border border-[#222736] text-[11px] font-mono tabular-nums text-slate-400"
-          title={t.app.computing}
+        <button
+          type="button"
+          onClick={() =>
+            gpuSupported &&
+            onComputeEngineChange(computeEngine === 'gpu' ? 'cpu' : 'gpu')
+          }
+          disabled={!gpuSupported}
+          title={t.app.engineTooltip}
+          className={`hidden xl:flex items-center gap-1.5 px-2 py-1 rounded border text-[11px] font-mono transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+            computeEngine === 'gpu'
+              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+              : 'bg-[#0e1118] border-[#222736] text-slate-300 hover:border-slate-500'
+          }`}
         >
-          <Cpu className="w-3 h-3 text-emerald-400" />
-          <span>{computeTimeMs} ms</span>
-        </div>
+          {computeEngine === 'gpu' ? (
+            <Zap className="w-3 h-3 text-emerald-400" />
+          ) : (
+            <Cpu className="w-3 h-3 text-sky-400" />
+          )}
+          <span>{computeEngine === 'gpu' ? 'GPU' : 'CPU'}</span>
+          <span className="text-slate-400 tabular-nums">{computeTimeMs} ms</span>
+        </button>
       </div>
 
       {/* History + Language + Export */}

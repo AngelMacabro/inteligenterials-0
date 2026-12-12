@@ -136,40 +136,59 @@ function buildProceduralEnv(
   return rt.texture;
 }
 
-interface TextureSlot {
-  canvas: HTMLCanvasElement;
-  ctx: CanvasRenderingContext2D;
-  texture: THREE.CanvasTexture;
+interface TextureSlots {
+  width: number;
+  height: number;
+  albedo: THREE.DataTexture;
+  normal: THREE.DataTexture;
+  heightTex: THREE.DataTexture;
+  roughness: THREE.DataTexture;
+  metallic: THREE.DataTexture;
+  ao: THREE.DataTexture;
 }
 
-function createTextureSlot(srgb: boolean): TextureSlot {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.anisotropy = 8;
-  texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  return { canvas, ctx, texture };
-}
-
-function writeBufferToSlot(
-  slot: TextureSlot,
+function createDataTexture(
   buffer: Uint8ClampedArray,
   w: number,
   h: number,
+  srgb: boolean,
   repeat: number
-) {
-  if (slot.canvas.width !== w || slot.canvas.height !== h) {
-    slot.canvas.width = w;
-    slot.canvas.height = h;
-  }
-  const img = new ImageData(new Uint8ClampedArray(buffer), w, h);
-  slot.ctx.putImageData(img, 0, 0);
-  slot.texture.repeat.set(repeat, repeat);
-  slot.texture.needsUpdate = true;
+): THREE.DataTexture {
+  const data = new Uint8Array(buffer.length);
+  data.set(buffer);
+  const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
+  tex.flipY = true;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 8;
+  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  tex.repeat.set(repeat, repeat);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function updateDataTexture(
+  tex: THREE.DataTexture,
+  buffer: Uint8ClampedArray,
+  repeat: number
+): void {
+  const target = tex.image.data as Uint8Array;
+  target.set(buffer);
+  tex.repeat.set(repeat, repeat);
+  tex.needsUpdate = true;
+}
+
+function disposeTextureSlots(slots: TextureSlots | null): void {
+  if (!slots) return;
+  slots.albedo.dispose();
+  slots.normal.dispose();
+  slots.heightTex.dispose();
+  slots.roughness.dispose();
+  slots.metallic.dispose();
+  slots.ao.dispose();
 }
 
 export const Viewport3D: React.FC<Viewport3DProps> = ({
@@ -197,18 +216,61 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     keyLight: THREE.DirectionalLight;
     rimLight: THREE.DirectionalLight;
     envTex: THREE.Texture | null;
-    slots: {
-      albedo: TextureSlot;
-      normal: TextureSlot;
-      height: TextureSlot;
-      roughness: TextureSlot;
-      metallic: TextureSlot;
-      ao: TextureSlot;
-    };
+    slots: TextureSlots | null;
   } | null>(null);
 
   const autoRotateRef = useRef(autoRotate);
   autoRotateRef.current = autoRotate;
+  const needsRenderRef = useRef(true);
+  const isInteractingRef = useRef(false);
+  const latestMapsRef = useRef(maps);
+  latestMapsRef.current = maps;
+  const uvRepeatRef = useRef(uvRepeat);
+  uvRepeatRef.current = uvRepeat;
+  const normalFormatRef = useRef(normalFormat);
+  normalFormatRef.current = normalFormat;
+
+  const applyMapsToScene = (
+    nextMaps: GeneratedMaps,
+    repeat: number,
+    normFmt: NormalFormat
+  ) => {
+    const s = sceneRef.current;
+    if (!s) return;
+    const { width, height } = nextMaps;
+
+    if (!s.slots || s.slots.width !== width || s.slots.height !== height) {
+      disposeTextureSlots(s.slots);
+      const nextSlots: TextureSlots = {
+        width,
+        height,
+        albedo: createDataTexture(nextMaps.albedo, width, height, true, repeat),
+        normal: createDataTexture(nextMaps.normal, width, height, false, repeat),
+        heightTex: createDataTexture(nextMaps.heightMap, width, height, false, repeat),
+        roughness: createDataTexture(nextMaps.roughness, width, height, false, repeat),
+        metallic: createDataTexture(nextMaps.metallic, width, height, false, repeat),
+        ao: createDataTexture(nextMaps.ao, width, height, false, repeat),
+      };
+      s.slots = nextSlots;
+      s.material.map = nextSlots.albedo;
+      s.material.normalMap = nextSlots.normal;
+      s.material.displacementMap = nextSlots.heightTex;
+      s.material.roughnessMap = nextSlots.roughness;
+      s.material.metalnessMap = nextSlots.metallic;
+      s.material.aoMap = nextSlots.ao;
+      s.material.needsUpdate = true;
+    } else {
+      updateDataTexture(s.slots.albedo, nextMaps.albedo, repeat);
+      updateDataTexture(s.slots.normal, nextMaps.normal, repeat);
+      updateDataTexture(s.slots.heightTex, nextMaps.heightMap, repeat);
+      updateDataTexture(s.slots.roughness, nextMaps.roughness, repeat);
+      updateDataTexture(s.slots.metallic, nextMaps.metallic, repeat);
+      updateDataTexture(s.slots.ao, nextMaps.ao, repeat);
+    }
+
+    s.material.normalScale.set(1, normFmt === 'directx' ? -1 : 1);
+    needsRenderRef.current = true;
+  };
 
   // Initialize Three.js Scene
   useEffect(() => {
@@ -241,6 +303,21 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     controls.minDistance = 1.3;
     controls.maxDistance = 8.0;
 
+    const onControlStart = () => {
+      isInteractingRef.current = true;
+      needsRenderRef.current = true;
+    };
+    const onControlEnd = () => {
+      isInteractingRef.current = false;
+      needsRenderRef.current = true;
+    };
+    const onControlChange = () => {
+      needsRenderRef.current = true;
+    };
+    controls.addEventListener('start', onControlStart);
+    controls.addEventListener('end', onControlEnd);
+    controls.addEventListener('change', onControlChange);
+
     const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
     keyLight.position.set(3, 4, 3);
     scene.add(keyLight);
@@ -249,24 +326,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     rimLight.position.set(-3, 2, -3);
     scene.add(rimLight);
 
-    const slots = {
-      albedo: createTextureSlot(true),
-      normal: createTextureSlot(false),
-      height: createTextureSlot(false),
-      roughness: createTextureSlot(false),
-      metallic: createTextureSlot(false),
-      ao: createTextureSlot(false),
-    };
-
     const material = new THREE.MeshStandardMaterial({
-      map: slots.albedo.texture,
-      normalMap: slots.normal.texture,
-      displacementMap: slots.height.texture,
       displacementScale: 0.035,
       displacementBias: -0.0175,
-      roughnessMap: slots.roughness.texture,
-      metalnessMap: slots.metallic.texture,
-      aoMap: slots.ao.texture,
       roughness: 1.0,
       metalness: 1.0,
       aoMapIntensity: 1.0,
@@ -289,8 +351,16 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       keyLight,
       rimLight,
       envTex,
-      slots,
+      slots: null,
     };
+
+    if (latestMapsRef.current) {
+      applyMapsToScene(
+        latestMapsRef.current,
+        uvRepeatRef.current,
+        normalFormatRef.current
+      );
+    }
 
     const resizeObserver = new ResizeObserver((entries) => {
       const entry = entries[0];
@@ -300,27 +370,35 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      needsRenderRef.current = true;
     });
     resizeObserver.observe(container);
 
     let rafId = 0;
     const animate = () => {
       rafId = requestAnimationFrame(animate);
+      const moved = controls.update();
       if (autoRotateRef.current) {
         mesh.rotation.y += 0.004;
+        needsRenderRef.current = true;
       }
-      controls.update();
-      renderer.render(scene, camera);
+      if (needsRenderRef.current || isInteractingRef.current || moved) {
+        needsRenderRef.current = false;
+        renderer.render(scene, camera);
+      }
     };
     animate();
 
     return () => {
       cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
+      controls.removeEventListener('start', onControlStart);
+      controls.removeEventListener('end', onControlEnd);
+      controls.removeEventListener('change', onControlChange);
       controls.dispose();
       mesh.geometry.dispose();
       material.dispose();
-      Object.values(slots).forEach((s) => s.texture.dispose());
+      disposeTextureSlots(sceneRef.current?.slots ?? null);
       if (sceneRef.current?.envTex) {
         sceneRef.current.envTex.dispose();
       }
@@ -340,6 +418,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     s.mesh.geometry = createPreviewGeometry(meshType);
     s.mesh.rotation.set(meshType === 'plane' ? -0.35 : 0, 0, 0);
     oldGeo.dispose();
+    needsRenderRef.current = true;
   }, [meshType]);
 
   // Update Procedural Environment
@@ -350,6 +429,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     s.scene.environment = nextEnv;
     if (s.envTex) s.envTex.dispose();
     s.envTex = nextEnv;
+    needsRenderRef.current = true;
   }, [envPreset]);
 
   // Update Light Rotation & Displacement
@@ -359,6 +439,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     const rad = (lightAngle * Math.PI) / 180;
     s.keyLight.position.set(Math.cos(rad) * 4.5, 3.6, Math.sin(rad) * 4.5);
     s.rimLight.position.set(-Math.cos(rad) * 4.0, 2.0, -Math.sin(rad) * 4.0);
+    needsRenderRef.current = true;
   }, [lightAngle]);
 
   useEffect(() => {
@@ -366,20 +447,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     if (!s) return;
     s.material.displacementScale = displacementScale;
     s.material.displacementBias = -displacementScale * 0.5;
+    needsRenderRef.current = true;
   }, [displacementScale]);
 
-  // Upload Generated Maps into persistent CanvasTextures
+  // Upload Generated Maps directly into GPU DataTextures
   useEffect(() => {
-    const s = sceneRef.current;
-    if (!s || !maps) return;
-    const { width, height } = maps;
-    writeBufferToSlot(s.slots.albedo, maps.albedo, width, height, uvRepeat);
-    writeBufferToSlot(s.slots.normal, maps.normal, width, height, uvRepeat);
-    writeBufferToSlot(s.slots.height, maps.heightMap, width, height, uvRepeat);
-    writeBufferToSlot(s.slots.roughness, maps.roughness, width, height, uvRepeat);
-    writeBufferToSlot(s.slots.metallic, maps.metallic, width, height, uvRepeat);
-    writeBufferToSlot(s.slots.ao, maps.ao, width, height, uvRepeat);
-    s.material.normalScale.set(1, normalFormat === 'directx' ? -1 : 1);
+    if (!maps) return;
+    applyMapsToScene(maps, uvRepeat, normalFormat);
   }, [maps, uvRepeat, normalFormat]);
 
   const handleResetCamera = () => {
@@ -389,6 +463,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     s.controls.target.set(0, 0, 0);
     s.mesh.rotation.set(meshType === 'plane' ? -0.35 : 0, 0, 0);
     s.controls.update();
+    needsRenderRef.current = true;
   };
 
   const meshOptions: Array<{ id: PreviewMeshType; label: string }> = [

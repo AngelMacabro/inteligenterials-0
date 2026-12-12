@@ -21,6 +21,9 @@ type InspectorTab = 'adapt' | 'pbr' | 'smart';
 
 interface RightInspectorProps {
   params: MaterialParams;
+  hasAiDepth: boolean;
+  aiDepthBusy: boolean;
+  onTriggerAiDepth: () => void;
   onChange: (updater: (prev: MaterialParams) => MaterialParams) => void;
 }
 
@@ -116,7 +119,13 @@ const ColorRow: React.FC<ColorRowProps> = ({ label, value, onChange }) => (
   </div>
 );
 
-export const RightInspector: React.FC<RightInspectorProps> = ({ params, onChange }) => {
+export const RightInspector: React.FC<RightInspectorProps> = ({
+  params,
+  hasAiDepth,
+  aiDepthBusy,
+  onTriggerAiDepth,
+  onChange,
+}) => {
   const { t } = useI18n();
   const [tab, setTab] = useState<InspectorTab>('adapt');
 
@@ -424,6 +433,49 @@ export const RightInspector: React.FC<RightInspectorProps> = ({ params, onChange
                 resetHint={t.params.resetHint}
                 onChange={(v) => updateHeight('detailBalance', v)}
               />
+
+              <div className="pt-2 border-t border-[#1e2432] space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-emerald-300 flex items-center gap-1">
+                    <Sparkles className="w-3 h-3" />
+                    {t.left.aiDepthTitle}
+                  </span>
+                  {!hasAiDepth && (
+                    <button
+                      type="button"
+                      disabled={aiDepthBusy}
+                      onClick={onTriggerAiDepth}
+                      className="px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-[10px] font-semibold text-emerald-200 cursor-pointer disabled:opacity-50"
+                    >
+                      {t.left.aiDepthBtn}
+                    </button>
+                  )}
+                </div>
+                {hasAiDepth && (
+                  <>
+                    <SliderControl
+                      label={t.params.aiDepthBlend}
+                      value={params.height.aiDepthBlend}
+                      defaultValue={DEFAULT_PARAMS.height.aiDepthBlend}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      resetHint={t.params.resetHint}
+                      onChange={(v) => updateHeight('aiDepthBlend', v)}
+                    />
+                    <SliderControl
+                      label={t.params.aiDetailPreserve}
+                      value={params.height.aiDetailPreserve}
+                      defaultValue={DEFAULT_PARAMS.height.aiDetailPreserve}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      resetHint={t.params.resetHint}
+                      onChange={(v) => updateHeight('aiDetailPreserve', v)}
+                    />
+                  </>
+                )}
+              </div>
             </SectionCard>
 
             <SectionCard title={t.params.normalSection}>

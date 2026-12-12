@@ -22,6 +22,14 @@ import {
   generateGodotTres,
   sanitizeMaterialName,
 } from '../exporters';
+import {
+  buildToroidalPaddedRgba,
+  extractCroppedNormalizedDepth,
+  resampleFloatField,
+} from '../aiDepthUtils';
+import { GpuPbrEngine } from '../gpuPbrEngine';
+import { PbrWorkerClient } from '../workerClient';
+import type { WorkerRequest, WorkerResponse } from '../pbrWorker';
 
 function makeGradientRgba(w: number, h: number): Uint8ClampedArray {
   const buf = new Uint8ClampedArray(w * h * 4);
@@ -315,6 +323,160 @@ describe('Smart PBR Processing Engine', () => {
 
     expect(scratchMaps.normal).not.toEqual(baseMaps.normal);
     expect(scratchMaps.roughness).not.toEqual(baseMaps.roughness);
+  });
+
+  it('toroidal AI padding wraps borders cleanly and extractCroppedNormalizedDepth normalizes center', () => {
+    const w = 32;
+    const h = 32;
+    const src = makeGradientRgba(w, h);
+    const padded = buildToroidalPaddedRgba(src, w, h, 0.125);
+    expect(padded.padX).toBe(4);
+    expect(padded.padY).toBe(4);
+    expect(padded.width).toBe(40);
+    expect(padded.height).toBe(40);
+
+    // Left padding pixel (x=3, y=4) must wrap to right edge of source (x=w-1, y=0)
+    const padIdx = (4 * padded.width + 3) * 4;
+    const srcIdx = (0 * w + (w - 1)) * 4;
+    expect(padded.data[padIdx]).toBe(src[srcIdx]);
+
+    // Build synthetic depth array over padded dimensions with bright center & dark outside
+    const rawDepth = new Float32Array(padded.width * padded.height);
+    for (let y = 0; y < padded.height; y++) {
+      for (let x = 0; x < padded.width; x++) {
+        const inside =
+          x >= padded.padX + 8 &&
+          x < padded.padX + 24 &&
+          y >= padded.padY + 8 &&
+          y < padded.padY + 24;
+        rawDepth[y * padded.width + x] = inside ? 200 : 20;
+      }
+    }
+
+    const normalized = extractCroppedNormalizedDepth(
+      rawDepth,
+      padded.width,
+      padded.height,
+      padded.padX,
+      padded.padY,
+      w,
+      h,
+      16,
+      16
+    );
+    expect(normalized.length).toBe(16 * 16);
+    expect(normalized[8 * 16 + 8]).toBeCloseTo(1.0, 2);
+    expect(normalized[0]).toBeCloseTo(0.0, 2);
+
+    const upscaled = resampleFloatField(normalized, 16, 16, 32, 32);
+    expect(upscaled.length).toBe(32 * 32);
+  });
+
+  it('AI depth fusion in generatePbrMaps blends semantic depth and invalidates cache cleanly', () => {
+    const w = 32;
+    const h = 32;
+    // Flat gray image where luminance alone has zero relief
+    const flat = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      flat[i * 4] = 128;
+      flat[i * 4 + 1] = 128;
+      flat[i * 4 + 2] = 128;
+      flat[i * 4 + 3] = 255;
+    }
+
+    const aiField = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        aiField[y * w + x] = x > 10 && x < 22 && y > 10 && y < 22 ? 0.95 : 0.05;
+      }
+    }
+
+    const params = cloneParams(DEFAULT_PARAMS);
+    params.preprocess.seamlessEnabled = false;
+    params.preprocess.delightStrength = 0;
+    params.height.aiDepthBlend = 1.0;
+
+    const cache = {};
+    const noAiMaps = generatePbrMaps(flat, w, h, params, cache, null);
+    const withAiMaps = generatePbrMaps(
+      flat,
+      w,
+      h,
+      params,
+      cache,
+      { data: aiField, width: w, height: h }
+    );
+
+    const centerIdx = (16 * w + 16) * 4;
+    const cornerIdx = (2 * w + 2) * 4;
+    expect(withAiMaps.heightMap[centerIdx]).toBeGreaterThan(
+      withAiMaps.heightMap[cornerIdx] + 150
+    );
+    expect(withAiMaps.heightMap).not.toEqual(noAiMaps.heightMap);
+  });
+
+  it('GpuPbrEngine.isSupported safely returns false in Node environment', () => {
+    expect(GpuPbrEngine.isSupported()).toBe(false);
+  });
+
+  it('PbrWorkerClient does not deadlock when setSource interrupts an in-flight generatePreview', async () => {
+    let activeSourceId = -1;
+    const mockWorker = {
+      onmessage: null as ((ev: MessageEvent<WorkerResponse>) => void) | null,
+      onerror: null as ((ev: ErrorEvent) => void) | null,
+      postMessage(msg: WorkerRequest) {
+        if (msg.type === 'setSource') {
+          activeSourceId = msg.sourceId;
+        } else if (msg.type === 'generate') {
+          queueMicrotask(() => {
+            if (msg.sourceId !== activeSourceId) {
+              this.onmessage?.({
+                data: { type: 'cancelled', jobId: msg.jobId },
+              } as MessageEvent<WorkerResponse>);
+            } else {
+              const buf = new Uint8ClampedArray(16).buffer;
+              this.onmessage?.({
+                data: {
+                  type: 'result',
+                  jobId: msg.jobId,
+                  computeTimeMs: 4,
+                  maps: {
+                    width: 2,
+                    height: 2,
+                    albedo: buf.slice(0),
+                    normal: buf.slice(0),
+                    heightMap: buf.slice(0),
+                    roughness: buf.slice(0),
+                    metallic: buf.slice(0),
+                    ao: buf.slice(0),
+                    curvature: buf.slice(0),
+                    orm: buf.slice(0),
+                  },
+                },
+              } as MessageEvent<WorkerResponse>);
+            }
+          });
+        }
+      },
+      terminate() {},
+    };
+
+    const client = new PbrWorkerClient(() => mockWorker as unknown as Worker);
+    const src1 = new Uint8ClampedArray(16);
+    const src2 = new Uint8ClampedArray(16);
+
+    client.setSource(src1, 2, 2);
+    const p1 = client.generatePreview(DEFAULT_PARAMS);
+
+    // Interrupt before microtask completes by changing texture source
+    client.setSource(src2, 2, 2);
+    const p2 = client.generatePreview(DEFAULT_PARAMS);
+
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1).toBeNull();
+    expect(r2).not.toBeNull();
+    expect(r2?.computeTimeMs).toBe(4);
+    client.dispose();
   });
 });
 

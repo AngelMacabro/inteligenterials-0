@@ -24,6 +24,8 @@ export interface HeightParams {
   brightness: number;
   blur: number;
   detailBalance: number;
+  aiDepthBlend: number;
+  aiDetailPreserve: number;
 }
 
 export interface NormalParams {
@@ -143,6 +145,15 @@ export type EnvironmentPreset = 'studio' | 'daylight' | 'sunset' | 'dramatic';
 export type ViewMode = '3d' | 'split' | '2d';
 export type BlenderProjectionMode = 'box' | 'cylindrical' | 'uv';
 export type BlenderAxis = 'Z' | 'Y' | 'X';
+export type ComputeEngineMode = 'gpu' | 'cpu';
+export type WorkResolution = 256 | 512 | 1024 | 2048;
+
+export interface AiDepthStatus {
+  state: 'idle' | 'loading' | 'running' | 'ready' | 'error';
+  progress: number;
+  backend: 'webgpu' | 'wasm' | null;
+  message?: string;
+}
 
 export interface ExportMapSelection {
   albedo: boolean;
@@ -156,7 +167,7 @@ export interface ExportMapSelection {
 
 export interface ExportOptions {
   materialName: string;
-  resolution: 512 | 1024 | 2048;
+  resolution: 512 | 1024 | 2048 | 4096;
   format: 'png' | 'webp';
   normalFormat: NormalFormat;
   godotUseOrm: boolean;
