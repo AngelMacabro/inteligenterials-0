@@ -249,6 +249,12 @@ describe('Exporters & Preset Serialization', () => {
     expect(boxPy).toContain('ShaderNodeBump');
     expect(boxPy).toContain('RealWorld_Tile_Meters');
     expect(boxPy).toContain('ShaderNodeTexNoise');
+    expect(boxPy).toContain('bpy.data.texts');
+    expect(boxPy).toContain('space_data');
+    expect(boxPy).toContain('links.new(val_rough_off.outputs[0], rough_clamp.inputs[1])');
+    expect(boxPy).toContain('links.new(val_relief.outputs[0], bump_node.inputs["Strength"])');
+    expect(boxPy).not.toContain('ao_node.image is not None');
+    expect(boxPy).not.toContain('roughness_node.image is not None');
 
     const cylPy = generateBlenderScript('Oak Trunk', {
       ext: 'png',

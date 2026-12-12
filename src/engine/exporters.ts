@@ -179,13 +179,65 @@ INCLUDE_HEIGHT = ${options.includeHeight || useHeightBump ? 'True' : 'False'}
 
 
 def get_texture_dir():
+    candidates = []
+
+    def add_candidate(raw_path):
+        if not raw_path:
+            return
+        try:
+            abs_path = bpy.path.abspath(raw_path)
+        except Exception:
+            abs_path = raw_path
+        folder = abs_path if os.path.isdir(abs_path) else os.path.dirname(abs_path)
+        if folder and folder not in candidates:
+            candidates.append(folder)
+
+    # 1. Active Blender Text Editor datablock
     try:
-        return os.path.dirname(os.path.abspath(__file__))
+        space = getattr(bpy.context, "space_data", None)
+        text_block = getattr(space, "text", None) if space else None
+        if text_block and getattr(text_block, "filepath", ""):
+            add_candidate(text_block.filepath)
+    except Exception:
+        pass
+
+    # 2. Matching script datablock in bpy.data.texts
+    expected_script = f"import_{MATERIAL_NAME}_blender.py"
+    try:
+        for txt in bpy.data.texts:
+            fp = getattr(txt, "filepath", "")
+            if fp and (
+                txt.name == expected_script
+                or os.path.basename(fp) == expected_script
+                or MATERIAL_NAME in fp
+            ):
+                add_candidate(fp)
+    except Exception:
+        pass
+
+    # 3. __file__ (when run via CLI or external script runner)
+    try:
+        add_candidate(os.path.abspath(__file__))
     except NameError:
-        blend_path = bpy.data.filepath
-        if blend_path:
-            return os.path.dirname(blend_path)
-        return os.getcwd()
+        pass
+
+    # 4. Saved .blend directory
+    if bpy.data.filepath:
+        add_candidate(bpy.data.filepath)
+
+    # 5. Current working directory
+    add_candidate(os.getcwd())
+
+    albedo_file = f"{MATERIAL_NAME}_albedo.{EXT}"
+    for folder in candidates:
+        if os.path.isfile(os.path.join(folder, albedo_file)):
+            return folder
+
+    print(f"[Inteligenterials] Warning: '{albedo_file}' not found in checked folders: {candidates}")
+    for folder in candidates:
+        if os.path.isdir(folder):
+            return folder
+    return os.getcwd()
 
 
 def load_image(tex_dir, suffix, colorspace="Non-Color"):
@@ -325,10 +377,10 @@ def build_material():
     nodes.clear()
 
     output = nodes.new(type="ShaderNodeOutputMaterial")
-    output.location = (820, 0)
+    output.location = (1020, 0)
 
     bsdf = nodes.new(type="ShaderNodeBsdfPrincipled")
-    bsdf.location = (460, 0)
+    bsdf.location = (660, 0)
     links.new(bsdf.outputs["BSDF"], output.inputs["Surface"])
 
     # --- Master Controls Frame ---
@@ -340,30 +392,30 @@ def build_material():
     val_tile = nodes.new(type="ShaderNodeValue")
     val_tile.label = "RealWorld_Tile_Meters"
     val_tile.outputs[0].default_value = REAL_WORLD_SCALE
-    val_tile.location = (-1380, 260)
+    val_tile.location = (-1520, 260)
     val_tile.parent = ctrl_frame
 
     val_relief = nodes.new(type="ShaderNodeValue")
     val_relief.label = "Relief_Strength"
     val_relief.outputs[0].default_value = ${defaultRelief.toFixed(2)}
-    val_relief.location = (-1380, 120)
+    val_relief.location = (-1520, 100)
     val_relief.parent = ctrl_frame
 
     val_ao = nodes.new(type="ShaderNodeValue")
     val_ao.label = "AO_Strength"
     val_ao.outputs[0].default_value = 0.65
-    val_ao.location = (-1380, -20)
+    val_ao.location = (-1520, -40)
     val_ao.parent = ctrl_frame
 
     val_rough_off = nodes.new(type="ShaderNodeValue")
     val_rough_off.label = "Roughness_Offset"
     val_rough_off.outputs[0].default_value = 0.0
-    val_rough_off.location = (-1380, -160)
+    val_rough_off.location = (-1520, -180)
     val_rough_off.parent = ctrl_frame
 
     safe_tile = nodes.new(type="ShaderNodeMath")
     safe_tile.operation = "MAXIMUM"
-    safe_tile.location = (-1160, 260)
+    safe_tile.location = (-1300, 260)
     safe_tile.parent = ctrl_frame
     links.new(val_tile.outputs[0], safe_tile.inputs[0])
     safe_tile.inputs[1].default_value = 0.01
@@ -371,17 +423,17 @@ def build_material():
     inv_tile = nodes.new(type="ShaderNodeMath")
     inv_tile.operation = "DIVIDE"
     inv_tile.label = "Scale = 1 / Meters"
-    inv_tile.location = (-980, 260)
+    inv_tile.location = (-1120, 260)
     inv_tile.parent = ctrl_frame
     inv_tile.inputs[0].default_value = 1.0
     links.new(safe_tile.outputs[0], inv_tile.inputs[1])
 
     # --- Coordinate & Projection Setup ---
     tex_coord = nodes.new(type="ShaderNodeTexCoord")
-    tex_coord.location = (-1160, -40)
+    tex_coord.location = (-920, -240)
 
     mapping = nodes.new(type="ShaderNodeMapping")
-    mapping.location = (-700, -40)
+    mapping.location = (-540, -120)
 
     if PROJECTION_MODE == "box":
         links.new(tex_coord.outputs["Object"], mapping.inputs["Vector"])
@@ -391,7 +443,7 @@ def build_material():
         cyl_node = nodes.new(type="ShaderNodeGroup")
         cyl_node.node_tree = cyl_group
         cyl_node.label = f"Cylindrical ({CYLINDRICAL_AXIS} = Axis)"
-        cyl_node.location = (-920, -40)
+        cyl_node.location = (-720, -240)
         links.new(tex_coord.outputs["Object"], cyl_node.inputs["Vector"])
         cyl_node.inputs["Radial Repeat"].default_value = 1.0
         links.new(inv_tile.outputs["Value"], cyl_node.inputs["Axis Scale"])
@@ -404,7 +456,7 @@ def build_material():
         img = load_image(tex_dir, suffix, colorspace)
         node = nodes.new(type="ShaderNodeTexImage")
         node.label = suffix.capitalize()
-        node.location = (-440, loc_y)
+        node.location = (-260, loc_y)
         if PROJECTION_MODE == "box":
             node.projection = "BOX"
             node.projection_blend = BOX_BLEND
@@ -424,19 +476,19 @@ def build_material():
 
     # --- Base Color (Albedo * AO) ---
     color_out = albedo_node.outputs["Color"]
-    if ao_node is not None and ao_node.image is not None:
+    if ao_node is not None:
         _, color_out = make_multiply_node(
             nodes,
             links,
             val_ao.outputs[0],
             color_out,
             ao_node.outputs["Color"],
-            (-100, 320),
+            (80, 320),
             label="AO Multiply",
         )
 
     # --- Roughness Chain ---
-    rough_out = roughness_node.outputs["Color"] if roughness_node.image is not None else None
+    rough_out = roughness_node.outputs["Color"]
 
     # --- Optional Macro Anti-Tiling (Object Space Noise) ---
     if MACRO_ANTI_TILE:
@@ -446,7 +498,7 @@ def build_material():
         anti_frame.color = (0.24, 0.2, 0.12)
 
         macro_noise = nodes.new(type="ShaderNodeTexNoise")
-        macro_noise.location = (-440, 720)
+        macro_noise.location = (-260, 740)
         macro_noise.inputs["Scale"].default_value = 0.35 / REAL_WORLD_SCALE
         macro_noise.inputs["Detail"].default_value = 3.0
         macro_noise.inputs["Roughness"].default_value = 0.6
@@ -454,7 +506,7 @@ def build_material():
         links.new(tex_coord.outputs["Object"], macro_noise.inputs["Vector"])
 
         albedo_range = nodes.new(type="ShaderNodeMapRange")
-        albedo_range.location = (-200, 760)
+        albedo_range.location = (-20, 780)
         albedo_range.inputs["From Min"].default_value = 0.25
         albedo_range.inputs["From Max"].default_value = 0.75
         albedo_range.inputs["To Min"].default_value = 0.88
@@ -468,62 +520,59 @@ def build_material():
             1.0,
             color_out,
             albedo_range.outputs["Result"],
-            (120, 420),
+            (300, 420),
             label="Macro Albedo Breakup",
         )
 
-        if rough_out is not None:
-            rough_range = nodes.new(type="ShaderNodeMapRange")
-            rough_range.location = (-200, 560)
-            rough_range.inputs["From Min"].default_value = 0.25
-            rough_range.inputs["From Max"].default_value = 0.75
-            rough_range.inputs["To Min"].default_value = -0.08
-            rough_range.inputs["To Max"].default_value = 0.08
-            rough_range.parent = anti_frame
-            links.new(macro_noise.outputs["Fac"], rough_range.inputs["Value"])
+        rough_range = nodes.new(type="ShaderNodeMapRange")
+        rough_range.location = (-20, 560)
+        rough_range.inputs["From Min"].default_value = 0.25
+        rough_range.inputs["From Max"].default_value = 0.75
+        rough_range.inputs["To Min"].default_value = -0.08
+        rough_range.inputs["To Max"].default_value = 0.08
+        rough_range.parent = anti_frame
+        links.new(macro_noise.outputs["Fac"], rough_range.inputs["Value"])
 
-            rough_var = nodes.new(type="ShaderNodeMath")
-            rough_var.operation = "ADD"
-            rough_var.location = (-80, -40)
-            links.new(rough_out, rough_var.inputs[0])
-            links.new(rough_range.outputs["Result"], rough_var.inputs[1])
-            rough_out = rough_var.outputs["Value"]
+        rough_var = nodes.new(type="ShaderNodeMath")
+        rough_var.operation = "ADD"
+        rough_var.location = (100, -40)
+        links.new(rough_out, rough_var.inputs[0])
+        links.new(rough_range.outputs["Result"], rough_var.inputs[1])
+        rough_out = rough_var.outputs["Value"]
 
     links.new(color_out, bsdf.inputs["Base Color"])
 
-    if rough_out is not None:
-        rough_clamp = nodes.new(type="ShaderNodeMath")
-        rough_clamp.operation = "ADD"
-        rough_clamp.use_clamp = True
-        rough_clamp.label = "Roughness + Offset"
-        rough_clamp.location = (140, -100)
-        links.new(rough_out, rough_clamp.inputs[0])
-        links.new(val_rough_off.outputs[0], rough_clamp.inputs[1])
-        links.new(rough_clamp.outputs["Value"], bsdf.inputs["Roughness"])
+    rough_clamp = nodes.new(type="ShaderNodeMath")
+    rough_clamp.operation = "ADD"
+    rough_clamp.use_clamp = True
+    rough_clamp.label = "Roughness + Offset"
+    rough_clamp.location = (320, -100)
+    links.new(rough_out, rough_clamp.inputs[0])
+    links.new(val_rough_off.outputs[0], rough_clamp.inputs[1])
+    links.new(rough_clamp.outputs["Value"], bsdf.inputs["Roughness"])
 
-    if metallic_node.image is not None:
-        links.new(metallic_node.outputs["Color"], bsdf.inputs["Metallic"])
+    links.new(metallic_node.outputs["Color"], bsdf.inputs["Metallic"])
 
     # --- Normal / Bump Mapping ---
     # In Object Space projections ("box" / "cylindrical"), Height -> Bump avoids UV tangent seams.
-    if PROJECTION_MODE in ("box", "cylindrical") and height_node is not None and height_node.image is not None:
+    if PROJECTION_MODE in ("box", "cylindrical") and height_node is not None:
         bump_node = nodes.new(type="ShaderNodeBump")
-        bump_node.location = (140, -640)
+        bump_node.location = (320, -640)
         bump_node.inputs["Distance"].default_value = 0.04
         links.new(val_relief.outputs[0], bump_node.inputs["Strength"])
         links.new(height_node.outputs["Color"], bump_node.inputs["Height"])
         links.new(bump_node.outputs["Normal"], bsdf.inputs["Normal"])
-    elif normal_tex_node.image is not None:
+    else:
         normal_map = nodes.new(type="ShaderNodeNormalMap")
-        normal_map.location = (140, -600)
+        normal_map.location = (320, -600)
         links.new(val_relief.outputs[0], normal_map.inputs["Strength"])
         links.new(normal_tex_node.outputs["Color"], normal_map.inputs["Color"])
         links.new(normal_map.outputs["Normal"], bsdf.inputs["Normal"])
 
     # --- True Displacement (UV mode or Cycles adaptive subdivision) ---
-    if PROJECTION_MODE == "uv" and height_node is not None and height_node.image is not None:
+    if PROJECTION_MODE == "uv" and height_node is not None:
         disp_node = nodes.new(type="ShaderNodeDisplacement")
-        disp_node.location = (460, -440)
+        disp_node.location = (660, -440)
         disp_node.inputs["Scale"].default_value = 0.08
         disp_node.inputs["Midlevel"].default_value = 0.5
         links.new(height_node.outputs["Color"], disp_node.inputs["Height"])
