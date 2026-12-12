@@ -1,0 +1,529 @@
+import React, { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { RotateCw, Focus, SunMedium, Box } from 'lucide-react';
+import { useI18n } from '../i18n/LanguageContext';
+import type {
+  EnvironmentPreset,
+  GeneratedMaps,
+  NormalFormat,
+  PreviewMeshType,
+} from '../engine/types';
+
+interface Viewport3DProps {
+  maps: GeneratedMaps | null;
+  normalFormat: NormalFormat;
+  meshType: PreviewMeshType;
+  onMeshTypeChange: (m: PreviewMeshType) => void;
+}
+
+function createPreviewGeometry(type: PreviewMeshType): THREE.BufferGeometry {
+  let geo: THREE.BufferGeometry;
+  switch (type) {
+    case 'box':
+      geo = new RoundedBoxGeometry(1.45, 1.45, 1.45, 6, 0.14);
+      break;
+    case 'plane':
+      geo = new THREE.PlaneGeometry(2.2, 2.2, 128, 128);
+      break;
+    case 'cylinder':
+      geo = new THREE.CylinderGeometry(0.82, 0.82, 1.7, 96, 48);
+      break;
+    case 'torusKnot':
+      geo = new THREE.TorusKnotGeometry(0.62, 0.22, 180, 48);
+      break;
+    case 'sphere':
+    default:
+      geo = new THREE.SphereGeometry(1.02, 128, 64);
+      break;
+  }
+  const uv = geo.getAttribute('uv');
+  if (uv) {
+    geo.setAttribute('uv1', uv.clone());
+  }
+  return geo;
+}
+
+function buildProceduralEnv(
+  renderer: THREE.WebGLRenderer,
+  preset: EnvironmentPreset
+): THREE.Texture {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+
+  const envScene = new THREE.Scene();
+
+  const configs: Record<
+    EnvironmentPreset,
+    { bg: number; key: number; keyInt: number; fill: number; fillInt: number; rim: number; rimInt: number }
+  > = {
+    studio: {
+      bg: 0x1a1f2b,
+      key: 0xffffff,
+      keyInt: 7.5,
+      fill: 0x9ec5ff,
+      fillInt: 3.2,
+      rim: 0xffe4c4,
+      rimInt: 4.5,
+    },
+    daylight: {
+      bg: 0x4b6a8e,
+      key: 0xfff6e5,
+      keyInt: 9.0,
+      fill: 0x7ec0ff,
+      fillInt: 4.5,
+      rim: 0xd9ecff,
+      rimInt: 3.5,
+    },
+    sunset: {
+      bg: 0x2a1a24,
+      key: 0xff924c,
+      keyInt: 8.5,
+      fill: 0x6b7fd7,
+      fillInt: 3.2,
+      rim: 0xffd166,
+      rimInt: 5.0,
+    },
+    dramatic: {
+      bg: 0x07090e,
+      key: 0xe2f1ff,
+      keyInt: 10.0,
+      fill: 0x1d2d44,
+      fillInt: 1.4,
+      rim: 0x38bdf8,
+      rimInt: 6.5,
+    },
+  };
+
+  const c = configs[preset];
+  envScene.background = new THREE.Color(c.bg);
+
+  const addPanel = (
+    color: number,
+    intensity: number,
+    pos: [number, number, number],
+    scale: [number, number, number]
+  ) => {
+    const geo = new THREE.PlaneGeometry(1, 1);
+    const mat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color).multiplyScalar(intensity),
+      side: THREE.DoubleSide,
+    });
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(pos[0], pos[1], pos[2]);
+    m.scale.set(scale[0], scale[1], scale[2]);
+    m.lookAt(0, 0, 0);
+    envScene.add(m);
+  };
+
+  // Softbox studio panels + floor bounce
+  addPanel(c.key, c.keyInt, [5, 5, 5], [5, 5, 1]);
+  addPanel(c.fill, c.fillInt, [-6, 2, 3], [6, 4, 1]);
+  addPanel(c.rim, c.rimInt, [0, 5, -6], [7, 3, 1]);
+  addPanel(0x222834, 1.5, [0, -6, 0], [12, 12, 1]);
+
+  const rt = pmrem.fromScene(envScene, 0.04);
+
+  envScene.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.geometry.dispose();
+      if (obj.material instanceof THREE.Material) obj.material.dispose();
+    }
+  });
+  pmrem.dispose();
+
+  return rt.texture;
+}
+
+interface TextureSlot {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  texture: THREE.CanvasTexture;
+}
+
+function createTextureSlot(srgb: boolean): TextureSlot {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 8;
+  texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  return { canvas, ctx, texture };
+}
+
+function writeBufferToSlot(
+  slot: TextureSlot,
+  buffer: Uint8ClampedArray,
+  w: number,
+  h: number,
+  repeat: number
+) {
+  if (slot.canvas.width !== w || slot.canvas.height !== h) {
+    slot.canvas.width = w;
+    slot.canvas.height = h;
+  }
+  const img = new ImageData(new Uint8ClampedArray(buffer), w, h);
+  slot.ctx.putImageData(img, 0, 0);
+  slot.texture.repeat.set(repeat, repeat);
+  slot.texture.needsUpdate = true;
+}
+
+export const Viewport3D: React.FC<Viewport3DProps> = ({
+  maps,
+  normalFormat,
+  meshType,
+  onMeshTypeChange,
+}) => {
+  const { t } = useI18n();
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  const [envPreset, setEnvPreset] = useState<EnvironmentPreset>('studio');
+  const [uvRepeat, setUvRepeat] = useState<number>(1);
+  const [displacementScale, setDisplacementScale] = useState<number>(0.035);
+  const [lightAngle, setLightAngle] = useState<number>(35);
+  const [autoRotate, setAutoRotate] = useState<boolean>(true);
+
+  const sceneRef = useRef<{
+    renderer: THREE.WebGLRenderer;
+    scene: THREE.Scene;
+    camera: THREE.PerspectiveCamera;
+    controls: OrbitControls;
+    mesh: THREE.Mesh;
+    material: THREE.MeshStandardMaterial;
+    keyLight: THREE.DirectionalLight;
+    rimLight: THREE.DirectionalLight;
+    envTex: THREE.Texture | null;
+    slots: {
+      albedo: TextureSlot;
+      normal: TextureSlot;
+      height: TextureSlot;
+      roughness: TextureSlot;
+      metallic: TextureSlot;
+      ao: TextureSlot;
+    };
+  } | null>(null);
+
+  const autoRotateRef = useRef(autoRotate);
+  autoRotateRef.current = autoRotate;
+
+  // Initialize Three.js Scene
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.domElement.style.display = 'block';
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b0e14);
+
+    const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
+    camera.position.set(0, 0.35, 3.15);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.minDistance = 1.3;
+    controls.maxDistance = 8.0;
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
+    keyLight.position.set(3, 4, 3);
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x9bd0ff, 0.9);
+    rimLight.position.set(-3, 2, -3);
+    scene.add(rimLight);
+
+    const slots = {
+      albedo: createTextureSlot(true),
+      normal: createTextureSlot(false),
+      height: createTextureSlot(false),
+      roughness: createTextureSlot(false),
+      metallic: createTextureSlot(false),
+      ao: createTextureSlot(false),
+    };
+
+    const material = new THREE.MeshStandardMaterial({
+      map: slots.albedo.texture,
+      normalMap: slots.normal.texture,
+      displacementMap: slots.height.texture,
+      displacementScale: 0.035,
+      displacementBias: -0.0175,
+      roughnessMap: slots.roughness.texture,
+      metalnessMap: slots.metallic.texture,
+      aoMap: slots.ao.texture,
+      roughness: 1.0,
+      metalness: 1.0,
+      aoMapIntensity: 1.0,
+      side: THREE.DoubleSide,
+    });
+
+    const mesh = new THREE.Mesh(createPreviewGeometry('sphere'), material);
+    scene.add(mesh);
+
+    const envTex = buildProceduralEnv(renderer, 'studio');
+    scene.environment = envTex;
+
+    sceneRef.current = {
+      renderer,
+      scene,
+      camera,
+      controls,
+      mesh,
+      material,
+      keyLight,
+      rimLight,
+      envTex,
+      slots,
+    };
+
+    const resizeObserver = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (!entry) return;
+      const w = Math.max(1, Math.floor(entry.contentRect.width));
+      const h = Math.max(1, Math.floor(entry.contentRect.height));
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    });
+    resizeObserver.observe(container);
+
+    let rafId = 0;
+    const animate = () => {
+      rafId = requestAnimationFrame(animate);
+      if (autoRotateRef.current) {
+        mesh.rotation.y += 0.004;
+      }
+      controls.update();
+      renderer.render(scene, camera);
+    };
+    animate();
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      resizeObserver.disconnect();
+      controls.dispose();
+      mesh.geometry.dispose();
+      material.dispose();
+      Object.values(slots).forEach((s) => s.texture.dispose());
+      if (sceneRef.current?.envTex) {
+        sceneRef.current.envTex.dispose();
+      }
+      renderer.dispose();
+      if (renderer.domElement.parentNode === container) {
+        container.removeChild(renderer.domElement);
+      }
+      sceneRef.current = null;
+    };
+  }, []);
+
+  // Update Geometry when meshType changes
+  useEffect(() => {
+    const s = sceneRef.current;
+    if (!s) return;
+    const oldGeo = s.mesh.geometry;
+    s.mesh.geometry = createPreviewGeometry(meshType);
+    s.mesh.rotation.set(meshType === 'plane' ? -0.35 : 0, 0, 0);
+    oldGeo.dispose();
+  }, [meshType]);
+
+  // Update Procedural Environment
+  useEffect(() => {
+    const s = sceneRef.current;
+    if (!s) return;
+    const nextEnv = buildProceduralEnv(s.renderer, envPreset);
+    s.scene.environment = nextEnv;
+    if (s.envTex) s.envTex.dispose();
+    s.envTex = nextEnv;
+  }, [envPreset]);
+
+  // Update Light Rotation & Displacement
+  useEffect(() => {
+    const s = sceneRef.current;
+    if (!s) return;
+    const rad = (lightAngle * Math.PI) / 180;
+    s.keyLight.position.set(Math.cos(rad) * 4.5, 3.6, Math.sin(rad) * 4.5);
+    s.rimLight.position.set(-Math.cos(rad) * 4.0, 2.0, -Math.sin(rad) * 4.0);
+  }, [lightAngle]);
+
+  useEffect(() => {
+    const s = sceneRef.current;
+    if (!s) return;
+    s.material.displacementScale = displacementScale;
+    s.material.displacementBias = -displacementScale * 0.5;
+  }, [displacementScale]);
+
+  // Upload Generated Maps into persistent CanvasTextures
+  useEffect(() => {
+    const s = sceneRef.current;
+    if (!s || !maps) return;
+    const { width, height } = maps;
+    writeBufferToSlot(s.slots.albedo, maps.albedo, width, height, uvRepeat);
+    writeBufferToSlot(s.slots.normal, maps.normal, width, height, uvRepeat);
+    writeBufferToSlot(s.slots.height, maps.heightMap, width, height, uvRepeat);
+    writeBufferToSlot(s.slots.roughness, maps.roughness, width, height, uvRepeat);
+    writeBufferToSlot(s.slots.metallic, maps.metallic, width, height, uvRepeat);
+    writeBufferToSlot(s.slots.ao, maps.ao, width, height, uvRepeat);
+    s.material.normalScale.set(1, normalFormat === 'directx' ? -1 : 1);
+  }, [maps, uvRepeat, normalFormat]);
+
+  const handleResetCamera = () => {
+    const s = sceneRef.current;
+    if (!s) return;
+    s.camera.position.set(0, 0.35, 3.15);
+    s.controls.target.set(0, 0, 0);
+    s.mesh.rotation.set(meshType === 'plane' ? -0.35 : 0, 0, 0);
+    s.controls.update();
+  };
+
+  const meshOptions: Array<{ id: PreviewMeshType; label: string }> = [
+    { id: 'sphere', label: t.viewport.sphere },
+    { id: 'box', label: t.viewport.box },
+    { id: 'plane', label: t.viewport.plane },
+    { id: 'cylinder', label: t.viewport.cylinder },
+    { id: 'torusKnot', label: t.viewport.torusKnot },
+  ];
+
+  const envOptions: Array<{ id: EnvironmentPreset; label: string }> = [
+    { id: 'studio', label: t.viewport.envStudio },
+    { id: 'daylight', label: t.viewport.envDaylight },
+    { id: 'sunset', label: t.viewport.envSunset },
+    { id: 'dramatic', label: t.viewport.envDramatic },
+  ];
+
+  return (
+    <div className="relative flex-1 min-w-0 min-h-0 bg-[#0b0e14] overflow-hidden select-none">
+      {/* WebGL Canvas Container */}
+      <div ref={containerRef} className="w-full h-full" />
+
+      {/* Top-left floating mesh & lighting bar */}
+      <div className="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 bg-[#121620]/85 backdrop-blur-md border border-[#272e40] rounded-lg p-1 shadow-lg">
+          <span className="px-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+            <Box className="w-3 h-3 text-sky-400" />
+          </span>
+          {meshOptions.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => onMeshTypeChange(m.id)}
+              className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                meshType === m.id
+                  ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
+                  : 'text-slate-300 hover:bg-[#1e2433] border border-transparent'
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="pointer-events-auto flex items-center gap-1.5 bg-[#121620]/85 backdrop-blur-md border border-[#272e40] rounded-lg px-2 py-1 shadow-lg">
+          <SunMedium className="w-3.5 h-3.5 text-amber-400" />
+          <select
+            value={envPreset}
+            onChange={(e) => setEnvPreset(e.target.value as EnvironmentPreset)}
+            className="bg-transparent text-xs text-slate-200 outline-none cursor-pointer pr-1"
+          >
+            {envOptions.map((ev) => (
+              <option key={ev.id} value={ev.id} className="bg-[#151923] text-slate-200">
+                {ev.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Bottom floating viewport tuning bar */}
+      <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+        <div className="pointer-events-auto flex flex-wrap items-center gap-3 bg-[#121620]/85 backdrop-blur-md border border-[#272e40] rounded-lg px-3 py-1.5 shadow-lg text-xs">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] text-slate-400">{t.viewport.uvRepeat}:</span>
+            {([1, 2, 3, 4] as const).map((rep) => (
+              <button
+                key={rep}
+                type="button"
+                onClick={() => setUvRepeat(rep)}
+                className={`px-1.5 py-0.5 rounded text-[11px] font-mono cursor-pointer ${
+                  uvRepeat === rep
+                    ? 'bg-sky-500/25 text-sky-300'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {rep}×
+              </button>
+            ))}
+          </div>
+
+          <div className="h-3.5 w-px bg-[#272e40]" />
+
+          <label className="flex items-center gap-2 text-[11px] text-slate-400">
+            <span>{t.viewport.displacement}</span>
+            <input
+              type="range"
+              min={0}
+              max={0.12}
+              step={0.005}
+              value={displacementScale}
+              onChange={(e) => setDisplacementScale(parseFloat(e.target.value))}
+              className="w-20 studio-slider"
+            />
+          </label>
+
+          <div className="h-3.5 w-px bg-[#272e40] hidden sm:block" />
+
+          <label className="hidden sm:flex items-center gap-2 text-[11px] text-slate-400">
+            <span>{t.viewport.lightRotation}</span>
+            <input
+              type="range"
+              min={0}
+              max={360}
+              step={1}
+              value={lightAngle}
+              onChange={(e) => setLightAngle(parseFloat(e.target.value))}
+              className="w-20 studio-slider amber"
+            />
+          </label>
+        </div>
+
+        <div className="pointer-events-auto flex items-center gap-1.5 bg-[#121620]/85 backdrop-blur-md border border-[#272e40] rounded-lg p-1 shadow-lg">
+          <button
+            type="button"
+            onClick={() => setAutoRotate((a) => !a)}
+            className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+              autoRotate
+                ? 'bg-sky-500/20 text-sky-300'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <RotateCw className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">{t.viewport.autoRotate}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleResetCamera}
+            className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-slate-300 hover:bg-[#1e2433] transition-colors cursor-pointer"
+          >
+            <Focus className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">{t.viewport.resetCamera}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

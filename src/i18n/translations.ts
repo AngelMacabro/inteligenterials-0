@@ -1,0 +1,692 @@
+export type Language = 'es' | 'en';
+
+export interface TranslationDict {
+  app: {
+    name: string;
+    subtitle: string;
+    uploadImage: string;
+    samples: string;
+    exportBtn: string;
+    undo: string;
+    redo: string;
+    resetAll: string;
+    computing: string;
+    resolution: string;
+    view3d: string;
+    viewSplit: string;
+    view2d: string;
+    pasteHint: string;
+  };
+  samples: {
+    brick: string;
+    rustedSteel: string;
+    oakWood: string;
+    cobblestone: string;
+  };
+  left: {
+    sourceImage: string;
+    dropHere: string;
+    dropHint: string;
+    quickSeamless: string;
+    presetsTitle: string;
+    customPresetsTitle: string;
+    savePreset: string;
+    importPreset: string;
+    exportPreset: string;
+    presetNamePrompt: string;
+    noCustomPresets: string;
+    mapsTitle: string;
+    clickToInspect: string;
+    customBadge: string;
+  };
+  presets: {
+    standard: { name: string; desc: string };
+    brick: { name: string; desc: string };
+    wood: { name: string; desc: string };
+    brushedMetal: { name: string; desc: string };
+    rustedMetal: { name: string; desc: string };
+    concrete: { name: string; desc: string };
+    stone: { name: string; desc: string };
+    ceramic: { name: string; desc: string };
+    fabric: { name: string; desc: string };
+    leather: { name: string; desc: string };
+  };
+  tabs: {
+    adapt: string;
+    pbr: string;
+    smart: string;
+  };
+  params: {
+    seamlessSection: string;
+    seamlessEnabled: string;
+    seamlessMode: string;
+    modeCrossfade: string;
+    modeMirror: string;
+    seamlessBlend: string;
+    delightSection: string;
+    delightStrength: string;
+    delightRadius: string;
+    colorSection: string;
+    hue: string;
+    saturation: string;
+    brightness: string;
+    contrast: string;
+    tintColor: string;
+    tintStrength: string;
+    heightSection: string;
+    heightSource: string;
+    srcLuminance: string;
+    srcRed: string;
+    srcGreen: string;
+    srcBlue: string;
+    srcSaturation: string;
+    invert: string;
+    blur: string;
+    detailBalance: string;
+    normalSection: string;
+    strength: string;
+    detailSharpness: string;
+    mediumWeight: string;
+    largeWeight: string;
+    normalFormat: string;
+    invertX: string;
+    aoSection: string;
+    intensity: string;
+    radius: string;
+    albedoBake: string;
+    roughnessSection: string;
+    baseMin: string;
+    baseMax: string;
+    varianceBoost: string;
+    cavityRoughness: string;
+    metallicSection: string;
+    metallicMode: string;
+    modeUniform: string;
+    modeLuminance: string;
+    modeChromaSplit: string;
+    baseValue: string;
+    threshold: string;
+    softness: string;
+    rustDesaturation: string;
+    edgeWearSection: string;
+    edgeWearAmount: string;
+    edgeWearColor: string;
+    edgeWearMetallic: string;
+    edgeWearRoughness: string;
+    cavityDirtSection: string;
+    cavityDirtAmount: string;
+    cavityDirtColor: string;
+    cavityDirtRoughness: string;
+    mossSection: string;
+    mossAmount: string;
+    mossColor: string;
+    mossHeightBias: string;
+    microDetailSection: string;
+    microDetailStrength: string;
+    microDetailScale: string;
+    resetHint: string;
+  };
+  maps: {
+    source: string;
+    albedo: string;
+    normal: string;
+    height: string;
+    roughness: string;
+    metallic: string;
+    ao: string;
+    curvature: string;
+    orm: string;
+    ormHint: string;
+  };
+  viewport: {
+    mesh: string;
+    sphere: string;
+    box: string;
+    plane: string;
+    cylinder: string;
+    torusKnot: string;
+    environment: string;
+    envStudio: string;
+    envDaylight: string;
+    envSunset: string;
+    envDramatic: string;
+    uvRepeat: string;
+    displacement: string;
+    lightRotation: string;
+    autoRotate: string;
+    resetCamera: string;
+    tileCheck: string;
+    seamGuide: string;
+    zoomFit: string;
+    downloadMap: string;
+  };
+  exportModal: {
+    title: string;
+    subtitle: string;
+    materialName: string;
+    sanitizedId: string;
+    resolution: string;
+    format: string;
+    normalConvention: string;
+    godotUseOrm: string;
+    godotUseOrmHint: string;
+    blenderSettingsTitle: string;
+    blenderProjection: string;
+    projBox: string;
+    projCylindrical: string;
+    projUv: string;
+    projBoxHint: string;
+    projCylindricalHint: string;
+    projUvHint: string;
+    blenderAxis: string;
+    blenderScaleMeters: string;
+    blenderBoxBlend: string;
+    blenderAntiTile: string;
+    blenderAntiTileHint: string;
+    includedMaps: string;
+    actionsTitle: string;
+    exporting: string;
+    allTitle: string;
+    allDesc: string;
+    godotTitle: string;
+    godotDesc: string;
+    blenderTitle: string;
+    blenderDesc: string;
+    glbTitle: string;
+    glbDesc: string;
+    pbrTitle: string;
+    pbrDesc: string;
+    close: string;
+  };
+  toasts: {
+    imageLoaded: string;
+    presetApplied: string;
+    presetSaved: string;
+    presetImported: string;
+    presetImportError: string;
+    exportSuccess: string;
+    exportError: string;
+    invalidImage: string;
+  };
+}
+
+export const TRANSLATIONS: Record<Language, TranslationDict> = {
+  es: {
+    app: {
+      name: 'Inteligenterials',
+      subtitle: 'Estudio PBR Inteligente',
+      uploadImage: 'Cargar Imagen',
+      samples: 'Ejemplos',
+      exportBtn: 'Exportar',
+      undo: 'Deshacer',
+      redo: 'Rehacer',
+      resetAll: 'Restablecer',
+      computing: 'Calculando',
+      resolution: 'Resolución',
+      view3d: '3D',
+      viewSplit: 'Dividido',
+      view2d: 'Grilla 2D',
+      pasteHint: 'También puedes arrastrar o pegar (Ctrl+V) una imagen',
+    },
+    samples: {
+      brick: 'Ladrillo Rojo',
+      rustedSteel: 'Acero Oxidado',
+      oakWood: 'Tablones de Roble',
+      cobblestone: 'Adoquín de Piedra',
+    },
+    left: {
+      sourceImage: 'Imagen Fuente',
+      dropHere: 'Arrastra una imagen aquí',
+      dropHint: 'PNG, JPG o WebP · o Ctrl+V',
+      quickSeamless: 'Sin Costuras (Tileable)',
+      presetsTitle: 'Presets Inteligentes',
+      customPresetsTitle: 'Mis Presets',
+      savePreset: 'Guardar',
+      importPreset: 'Importar',
+      exportPreset: 'JSON',
+      presetNamePrompt: 'Nombre del nuevo preset:',
+      noCustomPresets: 'Guarda tus ajustes como preset reutilizable.',
+      mapsTitle: 'Mapas Generados',
+      clickToInspect: 'Clic para inspeccionar',
+      customBadge: 'Propio',
+    },
+    presets: {
+      standard: {
+        name: 'Dieléctrico Base',
+        desc: 'Equilibrado para superficies mate o satinadas',
+      },
+      brick: {
+        name: 'Ladrillo / Mampostería',
+        desc: 'Relieve marcado, AO profundo en juntas y suciedad sutil',
+      },
+      wood: {
+        name: 'Madera Natural',
+        desc: 'Vetas suaves, baja rugosidad en fibras y relieve orgánico',
+      },
+      brushedMetal: {
+        name: 'Metal Cepillado',
+        desc: 'Alta metalicidad, micro-grano fino y reflejos definidos',
+      },
+      rustedMetal: {
+        name: 'Metal Oxidado Inteligente',
+        desc: 'Separa acero metálico de óxido por croma + desgaste de bordes',
+      },
+      concrete: {
+        name: 'Hormigón / Asfalto',
+        desc: 'Micro-rugosidad alta, porosidad fina y tono neutralizado',
+      },
+      stone: {
+        name: 'Piedra y Roca',
+        desc: 'Volumen multi-escala, grietas marcadas y musgo opcional',
+      },
+      ceramic: {
+        name: 'Cerámica / Azulejo',
+        desc: 'Superficie pulida brillante con juntas opacas',
+      },
+      fabric: {
+        name: 'Tela y Tejido',
+        desc: 'Alta rugosidad difusa, micro-trama y sin brillo metálico',
+      },
+      leather: {
+        name: 'Cuero Envejecido',
+        desc: 'Pátina en arrugas, brillos suaves y desgaste en crestas',
+      },
+    },
+    tabs: {
+      adapt: 'Adaptar',
+      pbr: 'Mapas PBR',
+      smart: 'Capa Inteligente',
+    },
+    params: {
+      seamlessSection: 'Repetición Sin Costuras (Tileable)',
+      seamlessEnabled: 'Activar Tileable',
+      seamlessMode: 'Algoritmo de Unión',
+      modeCrossfade: 'Crossfade Toroidal',
+      modeMirror: 'Espejo 2×2',
+      seamlessBlend: 'Suavizado de Borde',
+      delightSection: 'Delighting (Eliminar Sombras)',
+      delightStrength: 'Intensidad Delight',
+      delightRadius: 'Radio de Luz',
+      colorSection: 'Corrección de Color Albedo',
+      hue: 'Matiz (Hue)',
+      saturation: 'Saturación',
+      brightness: 'Brillo',
+      contrast: 'Contraste',
+      tintColor: 'Color de Tinte',
+      tintStrength: 'Fuerza de Tinte',
+      heightSection: 'Mapa de Altura (Height)',
+      heightSource: 'Canal Fuente',
+      srcLuminance: 'Luminancia',
+      srcRed: 'Canal Rojo',
+      srcGreen: 'Canal Verde',
+      srcBlue: 'Canal Azul',
+      srcSaturation: 'Saturación',
+      invert: 'Invertir',
+      blur: 'Suavizado',
+      detailBalance: 'Balance Detalle / Forma',
+      normalSection: 'Mapa Normal Multi-Escala',
+      strength: 'Fuerza / Profundidad',
+      detailSharpness: 'Micro-Detalles',
+      mediumWeight: 'Frecuencia Media',
+      largeWeight: 'Volumen Macro',
+      normalFormat: 'Convención Eje Y',
+      invertX: 'Invertir Eje X',
+      aoSection: 'Oclusión Ambiental (AO)',
+      intensity: 'Intensidad',
+      radius: 'Radio',
+      albedoBake: 'Hornear AO en Albedo',
+      roughnessSection: 'Rugosidad (Roughness)',
+      baseMin: 'Rugosidad Mínima',
+      baseMax: 'Rugosidad Máxima',
+      varianceBoost: 'Variación Micro-Relieve',
+      cavityRoughness: 'Rugosidad en Cavidades',
+      metallicSection: 'Metalicidad Inteligente',
+      metallicMode: 'Detección de Metal',
+      modeUniform: 'Uniforme',
+      modeLuminance: 'Por Luminancia',
+      modeChromaSplit: 'Croma (Metal vs Óxido)',
+      baseValue: 'Nivel Metálico',
+      threshold: 'Umbral',
+      softness: 'Transición',
+      rustDesaturation: 'Aislamiento Óxido / Pintura',
+      edgeWearSection: 'Desgaste de Bordes (Edge Wear)',
+      edgeWearAmount: 'Cantidad de Desgaste',
+      edgeWearColor: 'Color de Aristas',
+      edgeWearMetallic: 'Metalicidad de Borde',
+      edgeWearRoughness: 'Rugosidad de Borde',
+      cavityDirtSection: 'Suciedad en Cavidades',
+      cavityDirtAmount: 'Cantidad de Suciedad',
+      cavityDirtColor: 'Color de Suciedad',
+      cavityDirtRoughness: 'Rugosidad de Suciedad',
+      mossSection: 'Musgo / Intemperie Orgánica',
+      mossAmount: 'Cantidad de Musgo',
+      mossColor: 'Color de Musgo',
+      mossHeightBias: 'Preferencia por Huecos',
+      microDetailSection: 'Micro-Grano Procedural',
+      microDetailStrength: 'Intensidad de Grano',
+      microDetailScale: 'Escala de Frecuencia',
+      resetHint: 'Doble clic en un deslizador para restablecer su valor',
+    },
+    maps: {
+      source: 'Fuente',
+      albedo: 'Albedo',
+      normal: 'Normal',
+      height: 'Height',
+      roughness: 'Roughness',
+      metallic: 'Metallic',
+      ao: 'AO',
+      curvature: 'Curvatura',
+      orm: 'ORM (R:AO G:Rgh B:Met)',
+      ormHint: 'Empaquetado estándar Godot / Unreal',
+    },
+    viewport: {
+      mesh: 'Geometría',
+      sphere: 'Esfera',
+      box: 'Cubo Biselado',
+      plane: 'Plano',
+      cylinder: 'Cilindro',
+      torusKnot: 'Nudo Toroidal',
+      environment: 'Iluminación',
+      envStudio: 'Estudio Neutro',
+      envDaylight: 'Luz de Día',
+      envSunset: 'Atardecer Cálido',
+      envDramatic: 'Dramático',
+      uvRepeat: 'Repetición UV',
+      displacement: 'Desplazamiento',
+      lightRotation: 'Rotación Luz',
+      autoRotate: 'Auto-Rotar',
+      resetCamera: 'Centrar Cámara',
+      tileCheck: 'Verificar Tile 2×2',
+      seamGuide: 'Guía de Costura',
+      zoomFit: 'Ajustar',
+      downloadMap: 'Descargar Mapa',
+    },
+    exportModal: {
+      title: 'Exportar Material PBR',
+      subtitle: 'Genera paquetes listos para Godot 4, Blender, Unreal, Unity o web 3D.',
+      materialName: 'Nombre del Material',
+      sanitizedId: 'Identificador de archivo',
+      resolution: 'Resolución de Exportación',
+      format: 'Formato de Texturas',
+      normalConvention: 'Formato de Normal Map',
+      godotUseOrm: 'Usar mapa ORM empaquetado en Godot (.tres)',
+      godotUseOrmHint: 'Reduce memoria VRAM combinando AO (R), Roughness (G) y Metallic (B).',
+      blenderSettingsTitle: 'Mapeo Inteligente en Blender (Adaptación al Objeto)',
+      blenderProjection: 'Proyección de Coordenadas',
+      projBox: 'Triplanar / Box',
+      projCylindrical: 'Cilíndrico (Eje)',
+      projUv: 'UV Clásico',
+      projBoxHint: 'Usa Object Space + Box Projection + Bump (sin costuras ni UVs requeridas; escala física uniforme).',
+      projCylindricalHint: 'Usa Object Space con eje longitudinal (Z/Y/X) y mapeo radial atan2 (ideal troncos, columnas, cables).',
+      projUvHint: 'Usa el mapa UV del modelo con Normal Map en Tangent Space y desplazamiento.',
+      blenderAxis: 'Eje Longitudinal',
+      blenderScaleMeters: 'Tamaño Físico (m/tile)',
+      blenderBoxBlend: 'Suavizado Box Blend',
+      blenderAntiTile: 'Anti-Tiling Macro (Object Noise)',
+      blenderAntiTileHint: 'Modula sutilmente Albedo y Roughness en Object Space para romper repeticiones en grandes superficies.',
+      includedMaps: 'Mapas a Incluir en el Paquete',
+      actionsTitle: 'Selecciona un Formato de Salida',
+      exporting: 'Renderizando mapas en alta resolución...',
+      allTitle: 'Paquete Completo de Estudio (.zip)',
+      allDesc: 'Incluye todas las texturas + ORM + Godot .tres + Blender .py + modelo .glb',
+      godotTitle: 'Godot 4 StandardMaterial3D (.zip)',
+      godotDesc: 'Archivo .tres configurado (format=3) + texturas listas para arrastrar a res://',
+      blenderTitle: 'Blender Principled BSDF (.zip)',
+      blenderDesc: 'Script Python (.py) que construye y conecta todos los nodos automáticamente',
+      glbTitle: 'Material Universal 3D (.glb)',
+      glbDesc: 'Archivo binario glTF 2.0 con mapas PBR embebidos (Blender, Godot, Three.js)',
+      pbrTitle: 'Pack de Texturas PBR (.zip)',
+      pbrDesc: 'Mapas individuales limpios + ORM + metadatos JSON',
+      close: 'Cerrar',
+    },
+    toasts: {
+      imageLoaded: 'Imagen cargada correctamente',
+      presetApplied: 'Preset aplicado',
+      presetSaved: 'Preset personalizado guardado',
+      presetImported: 'Preset importado correctamente',
+      presetImportError: 'Archivo JSON de preset inválido',
+      exportSuccess: 'Exportación completada',
+      exportError: 'Error al exportar el material',
+      invalidImage: 'El archivo seleccionado no es una imagen válida',
+    },
+  },
+  en: {
+    app: {
+      name: 'Inteligenterials',
+      subtitle: 'Smart PBR Material Studio',
+      uploadImage: 'Load Image',
+      samples: 'Samples',
+      exportBtn: 'Export',
+      undo: 'Undo',
+      redo: 'Redo',
+      resetAll: 'Reset',
+      computing: 'Computing',
+      resolution: 'Resolution',
+      view3d: '3D',
+      viewSplit: 'Split',
+      view2d: '2D Grid',
+      pasteHint: 'You can also drag & drop or paste (Ctrl+V) an image',
+    },
+    samples: {
+      brick: 'Red Brick Wall',
+      rustedSteel: 'Rusted Steel Plate',
+      oakWood: 'Oak Wood Planks',
+      cobblestone: 'Stone Cobblestone',
+    },
+    left: {
+      sourceImage: 'Source Image',
+      dropHere: 'Drop an image here',
+      dropHint: 'PNG, JPG or WebP · or Ctrl+V',
+      quickSeamless: 'Seamless (Tileable)',
+      presetsTitle: 'Smart Presets',
+      customPresetsTitle: 'My Presets',
+      savePreset: 'Save',
+      importPreset: 'Import',
+      exportPreset: 'JSON',
+      presetNamePrompt: 'New preset name:',
+      noCustomPresets: 'Save your current tweaks as a reusable preset.',
+      mapsTitle: 'Generated Maps',
+      clickToInspect: 'Click to inspect',
+      customBadge: 'Custom',
+    },
+    presets: {
+      standard: {
+        name: 'Standard Dielectric',
+        desc: 'Balanced starting point for matte or satin surfaces',
+      },
+      brick: {
+        name: 'Brick & Masonry',
+        desc: 'Pronounced mortar relief, deep AO and subtle dirt',
+      },
+      wood: {
+        name: 'Natural Wood',
+        desc: 'Smooth wood fibers, organic grain and satin specular',
+      },
+      brushedMetal: {
+        name: 'Brushed Metal',
+        desc: 'High metallic response, fine micro-grain and crisp highlights',
+      },
+      rustedMetal: {
+        name: 'Smart Rusted Metal',
+        desc: 'Chroma-splits bare metal from oxide + metallic edge wear',
+      },
+      concrete: {
+        name: 'Concrete & Asphalt',
+        desc: 'High micro-roughness, porous grain and neutral delighting',
+      },
+      stone: {
+        name: 'Stone & Rock',
+        desc: 'Multi-scale volume, deep crevices and optional moss',
+      },
+      ceramic: {
+        name: 'Ceramic & Tiles',
+        desc: 'Glossy glazed surface with matte grout lines',
+      },
+      fabric: {
+        name: 'Fabric & Cloth',
+        desc: 'High diffuse roughness, fine weave and zero metallic',
+      },
+      leather: {
+        name: 'Aged Leather',
+        desc: 'Crease patina, soft sheen and subtle ridge wear',
+      },
+    },
+    tabs: {
+      adapt: 'Adapt',
+      pbr: 'PBR Maps',
+      smart: 'Smart Layer',
+    },
+    params: {
+      seamlessSection: 'Seamless Tiling',
+      seamlessEnabled: 'Enable Tileable',
+      seamlessMode: 'Blending Mode',
+      modeCrossfade: 'Toroidal Crossfade',
+      modeMirror: '2×2 Mirror',
+      seamlessBlend: 'Edge Blend Width',
+      delightSection: 'Delighting (Shadow Removal)',
+      delightStrength: 'Delight Strength',
+      delightRadius: 'Light Radius',
+      colorSection: 'Albedo Color Grading',
+      hue: 'Hue',
+      saturation: 'Saturation',
+      brightness: 'Brightness',
+      contrast: 'Contrast',
+      tintColor: 'Tint Color',
+      tintStrength: 'Tint Strength',
+      heightSection: 'Height Map',
+      heightSource: 'Source Channel',
+      srcLuminance: 'Luminance',
+      srcRed: 'Red Channel',
+      srcGreen: 'Green Channel',
+      srcBlue: 'Blue Channel',
+      srcSaturation: 'Saturation',
+      invert: 'Invert',
+      blur: 'Smoothing',
+      detailBalance: 'Detail / Shape Balance',
+      normalSection: 'Multi-Scale Normal Map',
+      strength: 'Strength / Depth',
+      detailSharpness: 'Micro-Details',
+      mediumWeight: 'Medium Frequency',
+      largeWeight: 'Large Volume',
+      normalFormat: 'Y-Axis Convention',
+      invertX: 'Invert X Axis',
+      aoSection: 'Ambient Occlusion (AO)',
+      intensity: 'Intensity',
+      radius: 'Radius',
+      albedoBake: 'Bake AO into Albedo',
+      roughnessSection: 'Roughness',
+      baseMin: 'Min Roughness',
+      baseMax: 'Max Roughness',
+      varianceBoost: 'Micro-Relief Variance',
+      cavityRoughness: 'Cavity Roughness',
+      metallicSection: 'Smart Metallic',
+      metallicMode: 'Metal Detection',
+      modeUniform: 'Uniform',
+      modeLuminance: 'Luminance Mask',
+      modeChromaSplit: 'Chroma (Metal vs Rust)',
+      baseValue: 'Metallic Level',
+      threshold: 'Threshold',
+      softness: 'Falloff Softness',
+      rustDesaturation: 'Oxide / Paint Isolation',
+      edgeWearSection: 'Edge Wear',
+      edgeWearAmount: 'Wear Amount',
+      edgeWearColor: 'Edge Color',
+      edgeWearMetallic: 'Edge Metallic',
+      edgeWearRoughness: 'Edge Roughness',
+      cavityDirtSection: 'Cavity Dirt',
+      cavityDirtAmount: 'Dirt Amount',
+      cavityDirtColor: 'Dirt Color',
+      cavityDirtRoughness: 'Dirt Roughness',
+      mossSection: 'Moss / Organic Weathering',
+      mossAmount: 'Moss Amount',
+      mossColor: 'Moss Color',
+      mossHeightBias: 'Crevice Bias',
+      microDetailSection: 'Procedural Micro-Grain',
+      microDetailStrength: 'Grain Strength',
+      microDetailScale: 'Frequency Scale',
+      resetHint: 'Double-click any slider to reset to default',
+    },
+    maps: {
+      source: 'Source',
+      albedo: 'Albedo',
+      normal: 'Normal',
+      height: 'Height',
+      roughness: 'Roughness',
+      metallic: 'Metallic',
+      ao: 'AO',
+      curvature: 'Curvature',
+      orm: 'ORM (R:AO G:Rgh B:Met)',
+      ormHint: 'Standard Godot / Unreal packed texture',
+    },
+    viewport: {
+      mesh: 'Geometry',
+      sphere: 'Sphere',
+      box: 'Rounded Box',
+      plane: 'Plane',
+      cylinder: 'Cylinder',
+      torusKnot: 'Torus Knot',
+      environment: 'Environment',
+      envStudio: 'Neutral Studio',
+      envDaylight: 'Daylight',
+      envSunset: 'Warm Sunset',
+      envDramatic: 'Dramatic Rim',
+      uvRepeat: 'UV Repeat',
+      displacement: 'Displacement',
+      lightRotation: 'Light Rotation',
+      autoRotate: 'Auto-Rotate',
+      resetCamera: 'Reset Camera',
+      tileCheck: '2×2 Tile Check',
+      seamGuide: 'Seam Guide',
+      zoomFit: 'Fit',
+      downloadMap: 'Download Map',
+    },
+    exportModal: {
+      title: 'Export PBR Material',
+      subtitle: 'Generate ready-to-use packages for Godot 4, Blender, Unreal, Unity, or Web 3D.',
+      materialName: 'Material Name',
+      sanitizedId: 'Safe file identifier',
+      resolution: 'Export Resolution',
+      format: 'Texture Format',
+      normalConvention: 'Normal Map Format',
+      godotUseOrm: 'Use packed ORM texture in Godot (.tres)',
+      godotUseOrmHint: 'Saves VRAM by packing AO (R), Roughness (G), and Metallic (B).',
+      blenderSettingsTitle: 'Blender Smart Mapping (Object Adaptation)',
+      blenderProjection: 'Coordinate Projection',
+      projBox: 'Triplanar / Box',
+      projCylindrical: 'Cylindrical (Axis)',
+      projUv: 'Classic UV',
+      projBoxHint: 'Uses Object Space + Box Projection + Height Bump (zero seams, no UV unwrap needed, real-world scale).',
+      projCylindricalHint: 'Uses Object Space longitudinal axis (Z/Y/X) + atan2 radial wrap (ideal for trunks, pillars, pipes).',
+      projUvHint: 'Uses mesh UV coordinates with Tangent Space Normal Map and Displacement.',
+      blenderAxis: 'Longitudinal Axis',
+      blenderScaleMeters: 'Real-World Size (m/tile)',
+      blenderBoxBlend: 'Box Projection Blend',
+      blenderAntiTile: 'Macro Anti-Tiling (Object Noise)',
+      blenderAntiTileHint: 'Subtly varies Albedo and Roughness in Object Space to break visible repetition on large surfaces.',
+      includedMaps: 'Maps Included in Bundle',
+      actionsTitle: 'Choose an Output Bundle',
+      exporting: 'Rendering high-resolution maps...',
+      allTitle: 'Complete Studio Bundle (.zip)',
+      allDesc: 'Includes all textures + ORM + Godot .tres + Blender .py + .glb mesh',
+      godotTitle: 'Godot 4 StandardMaterial3D (.zip)',
+      godotDesc: 'Pre-configured .tres (format=3) + textures ready to drop into res://',
+      blenderTitle: 'Blender Principled BSDF (.zip)',
+      blenderDesc: 'Python script (.py) that builds and wires all shader nodes automatically',
+      glbTitle: 'Universal 3D Material (.glb)',
+      glbDesc: 'Binary glTF 2.0 file with embedded PBR maps (Blender, Godot, Three.js)',
+      pbrTitle: 'Raw PBR Textures Pack (.zip)',
+      pbrDesc: 'Clean individual textures + ORM + JSON metadata',
+      close: 'Close',
+    },
+    toasts: {
+      imageLoaded: 'Image loaded successfully',
+      presetApplied: 'Preset applied',
+      presetSaved: 'Custom preset saved',
+      presetImported: 'Preset imported successfully',
+      presetImportError: 'Invalid preset JSON file',
+      exportSuccess: 'Export completed',
+      exportError: 'Failed to export material',
+      invalidImage: 'Selected file is not a valid image',
+    },
+  },
+};

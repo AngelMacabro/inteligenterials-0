@@ -1,0 +1,163 @@
+export type SeamlessMode = 'crossfade' | 'mirror';
+export type HeightSource = 'luminance' | 'red' | 'green' | 'blue' | 'saturation';
+export type NormalFormat = 'opengl' | 'directx';
+export type MetallicMode = 'uniform' | 'luminance' | 'chroma_split';
+
+export interface PreprocessParams {
+  seamlessEnabled: boolean;
+  seamlessMode: SeamlessMode;
+  seamlessBlend: number;
+  delightStrength: number;
+  delightRadius: number;
+  hue: number;
+  saturation: number;
+  brightness: number;
+  contrast: number;
+  tintColor: string;
+  tintStrength: number;
+}
+
+export interface HeightParams {
+  source: HeightSource;
+  invert: boolean;
+  contrast: number;
+  brightness: number;
+  blur: number;
+  detailBalance: number;
+}
+
+export interface NormalParams {
+  strength: number;
+  detailSharpness: number;
+  mediumWeight: number;
+  largeWeight: number;
+  format: NormalFormat;
+  invertX: boolean;
+}
+
+export interface AoParams {
+  intensity: number;
+  radius: number;
+  contrast: number;
+  albedoBake: number;
+}
+
+export interface RoughnessParams {
+  baseMin: number;
+  baseMax: number;
+  invert: boolean;
+  contrast: number;
+  varianceBoost: number;
+  cavityRoughness: number;
+}
+
+export interface MetallicParams {
+  mode: MetallicMode;
+  baseValue: number;
+  threshold: number;
+  softness: number;
+  invert: boolean;
+  rustDesaturation: number;
+}
+
+export interface SmartLayerParams {
+  edgeWearAmount: number;
+  edgeWearColor: string;
+  edgeWearMetallic: number;
+  edgeWearRoughness: number;
+  cavityDirtAmount: number;
+  cavityDirtColor: string;
+  cavityDirtRoughness: number;
+  mossAmount: number;
+  mossColor: string;
+  mossHeightBias: number;
+  microDetailStrength: number;
+  microDetailScale: number;
+}
+
+export interface MaterialParams {
+  preprocess: PreprocessParams;
+  height: HeightParams;
+  normal: NormalParams;
+  ao: AoParams;
+  roughness: RoughnessParams;
+  metallic: MetallicParams;
+  smart: SmartLayerParams;
+}
+
+export type MapChannel =
+  | 'source'
+  | 'albedo'
+  | 'normal'
+  | 'height'
+  | 'roughness'
+  | 'metallic'
+  | 'ao'
+  | 'curvature'
+  | 'orm';
+
+export interface GeneratedMaps {
+  width: number;
+  height: number;
+  source: Uint8ClampedArray;
+  albedo: Uint8ClampedArray;
+  normal: Uint8ClampedArray;
+  heightMap: Uint8ClampedArray;
+  roughness: Uint8ClampedArray;
+  metallic: Uint8ClampedArray;
+  ao: Uint8ClampedArray;
+  curvature: Uint8ClampedArray;
+  orm: Uint8ClampedArray;
+}
+
+export type PresetCategory = 'dielectric' | 'metal' | 'organic' | 'architectural';
+
+export interface MaterialPreset {
+  id: string;
+  name: string;
+  description: string;
+  category: PresetCategory;
+  isCustom?: boolean;
+  translationKey?:
+    | 'standard'
+    | 'brick'
+    | 'wood'
+    | 'brushedMetal'
+    | 'rustedMetal'
+    | 'concrete'
+    | 'stone'
+    | 'ceramic'
+    | 'fabric'
+    | 'leather';
+  params: MaterialParams;
+}
+
+export type PreviewMeshType = 'sphere' | 'box' | 'plane' | 'cylinder' | 'torusKnot';
+export type EnvironmentPreset = 'studio' | 'daylight' | 'sunset' | 'dramatic';
+export type ViewMode = '3d' | 'split' | '2d';
+export type BlenderProjectionMode = 'box' | 'cylindrical' | 'uv';
+export type BlenderAxis = 'Z' | 'Y' | 'X';
+
+export interface ExportMapSelection {
+  albedo: boolean;
+  normal: boolean;
+  height: boolean;
+  roughness: boolean;
+  metallic: boolean;
+  ao: boolean;
+  orm: boolean;
+}
+
+export interface ExportOptions {
+  materialName: string;
+  resolution: 512 | 1024 | 2048;
+  format: 'png' | 'webp';
+  normalFormat: NormalFormat;
+  godotUseOrm: boolean;
+  includeMaps: ExportMapSelection;
+  blenderProjection: BlenderProjectionMode;
+  blenderAxis: BlenderAxis;
+  blenderRealWorldScale: number;
+  blenderBoxBlend: number;
+  blenderMacroAntiTile: boolean;
+}
