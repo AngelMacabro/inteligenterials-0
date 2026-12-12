@@ -5,8 +5,10 @@ import {
   lerp,
   rgbToHsl,
   smoothstep,
+  toroidalAnisotropicNoise,
   toroidalBoxBlur,
-  toroidalTileableNoise,
+  toroidalDomainWarpedFbm,
+  toroidalFbm,
   wrapIndex,
 } from './filters';
 import type {
@@ -37,6 +39,7 @@ export interface GeometryStageResult {
   aoRgba: Uint8ClampedArray;
   curvatureField: Float32Array;
   curvatureRgba: Uint8ClampedArray;
+  scratchField: Float32Array | null;
 }
 
 export interface PbrPipelineCache {
@@ -51,6 +54,127 @@ export interface PbrPipelineCache {
 
 function stableKey(obj: unknown): string {
   return JSON.stringify(obj);
+}
+
+function findMinErrorVerticalCut(
+  rawRgb: Float32Array,
+  shiftedRgb: Float32Array,
+  w: number,
+  h: number,
+  xStart: number,
+  band: number
+): Int32Array {
+  const dp = new Float32Array(h * band);
+  const back = new Int8Array(h * band);
+
+  const errAt = (x: number, y: number): number => {
+    const i3 = (y * w + x) * 3;
+    const dr = rawRgb[i3] - shiftedRgb[i3];
+    const dg = rawRgb[i3 + 1] - shiftedRgb[i3 + 1];
+    const db = rawRgb[i3 + 2] - shiftedRgb[i3 + 2];
+    return dr * dr + dg * dg + db * db;
+  };
+
+  for (let k = 0; k < band; k++) {
+    dp[k] = errAt(xStart + k, 0);
+  }
+
+  for (let y = 1; y < h; y++) {
+    const prevRow = (y - 1) * band;
+    const curRow = y * band;
+    for (let k = 0; k < band; k++) {
+      let bestCost = dp[prevRow + k];
+      let bestDir = 0;
+      if (k > 0 && dp[prevRow + k - 1] < bestCost) {
+        bestCost = dp[prevRow + k - 1];
+        bestDir = -1;
+      }
+      if (k + 1 < band && dp[prevRow + k + 1] < bestCost) {
+        bestCost = dp[prevRow + k + 1];
+        bestDir = 1;
+      }
+      dp[curRow + k] = bestCost + errAt(xStart + k, y);
+      back[curRow + k] = bestDir;
+    }
+  }
+
+  let bestK = 0;
+  let minFinal = dp[(h - 1) * band];
+  for (let k = 1; k < band; k++) {
+    const c = dp[(h - 1) * band + k];
+    if (c < minFinal) {
+      minFinal = c;
+      bestK = k;
+    }
+  }
+
+  const cut = new Int32Array(h);
+  let k = bestK;
+  for (let y = h - 1; y >= 0; y--) {
+    cut[y] = xStart + k;
+    k += back[y * band + k];
+  }
+  return cut;
+}
+
+function findMinErrorHorizontalCut(
+  rawRgb: Float32Array,
+  shiftedRgb: Float32Array,
+  w: number,
+  yStart: number,
+  band: number
+): Int32Array {
+  const dp = new Float32Array(w * band);
+  const back = new Int8Array(w * band);
+
+  const errAt = (x: number, y: number): number => {
+    const i3 = (y * w + x) * 3;
+    const dr = rawRgb[i3] - shiftedRgb[i3];
+    const dg = rawRgb[i3 + 1] - shiftedRgb[i3 + 1];
+    const db = rawRgb[i3 + 2] - shiftedRgb[i3 + 2];
+    return dr * dr + dg * dg + db * db;
+  };
+
+  for (let k = 0; k < band; k++) {
+    dp[k] = errAt(0, yStart + k);
+  }
+
+  for (let x = 1; x < w; x++) {
+    const prevCol = (x - 1) * band;
+    const curCol = x * band;
+    for (let k = 0; k < band; k++) {
+      let bestCost = dp[prevCol + k];
+      let bestDir = 0;
+      if (k > 0 && dp[prevCol + k - 1] < bestCost) {
+        bestCost = dp[prevCol + k - 1];
+        bestDir = -1;
+      }
+      if (k + 1 < band && dp[prevCol + k + 1] < bestCost) {
+        bestCost = dp[prevCol + k + 1];
+        bestDir = 1;
+      }
+      dp[curCol + k] = bestCost + errAt(x, yStart + k);
+      back[curCol + k] = bestDir;
+    }
+  }
+
+  let bestK = 0;
+  let minFinal = dp[(w - 1) * band];
+  for (let k = 1; k < band; k++) {
+    const c = dp[(w - 1) * band + k];
+    if (c < minFinal) {
+      minFinal = c;
+      bestK = k;
+    }
+  }
+
+  const cut = new Int32Array(w);
+  let k = bestK;
+  for (let x = w - 1; x >= 0; x--) {
+    cut[x] = yStart + k;
+    k += back[x * band + k];
+  }
+  return cut;
 }
 
 /**
@@ -96,6 +220,73 @@ export function runPreprocessStage(
           tiledRgb[dstIdx] = rawRgb[srcIdx];
           tiledRgb[dstIdx + 1] = rawRgb[srcIdx + 1];
           tiledRgb[dstIdx + 2] = rawRgb[srcIdx + 2];
+        }
+      }
+    } else if (params.seamlessMode === 'quilting' && w >= 16 && h >= 16) {
+      // Minimum-Error Seam Cut (Image Quilting / DP) over toroidal half-shift
+      const halfW = Math.floor(w / 2);
+      const halfH = Math.floor(h / 2);
+      const shiftedRgb = new Float32Array(count * 3);
+      for (let y = 0; y < h; y++) {
+        const sy = (y + halfH) % h;
+        for (let x = 0; x < w; x++) {
+          const sx = (x + halfW) % w;
+          const dstIdx = (y * w + x) * 3;
+          const srcIdx = (sy * w + sx) * 3;
+          shiftedRgb[dstIdx] = rawRgb[srcIdx];
+          shiftedRgb[dstIdx + 1] = rawRgb[srcIdx + 1];
+          shiftedRgb[dstIdx + 2] = rawRgb[srcIdx + 2];
+        }
+      }
+
+      const minDim = Math.min(w, h);
+      const margin = Math.max(2, Math.round(minDim * 0.04));
+      const maxBandW = Math.max(4, Math.floor(w / 2) - margin - 1);
+      const maxBandH = Math.max(4, Math.floor(h / 2) - margin - 1);
+      const targetBand = Math.max(6, Math.round(minDim * clamp01(params.seamlessBlend)));
+      const bandW = Math.min(targetBand, maxBandW);
+      const bandH = Math.min(targetBand, maxBandH);
+
+      const leftCut = findMinErrorVerticalCut(rawRgb, shiftedRgb, w, h, margin, bandW);
+      const rightCut = findMinErrorVerticalCut(
+        rawRgb,
+        shiftedRgb,
+        w,
+        h,
+        w - margin - bandW,
+        bandW
+      );
+      const topCut = findMinErrorHorizontalCut(rawRgb, shiftedRgb, w, margin, bandH);
+      const bottomCut = findMinErrorHorizontalCut(
+        rawRgb,
+        shiftedRgb,
+        w,
+        h - margin - bandH,
+        bandH
+      );
+
+      const mask = new Float32Array(count);
+      for (let y = 0; y < h; y++) {
+        const lc = leftCut[y];
+        const rc = rightCut[y];
+        const row = y * w;
+        for (let x = 0; x < w; x++) {
+          mask[row + x] = x >= lc && x <= rc && y >= topCut[x] && y <= bottomCut[x] ? 1 : 0;
+        }
+      }
+
+      const featherR = Math.max(1, Math.min(margin - 1, Math.round(minDim / 180)));
+      const feathered = toroidalBoxBlur(mask, w, h, featherR, 1);
+
+      for (let y = 0; y < h; y++) {
+        const isEdgeY = y === 0 || y === h - 1;
+        for (let x = 0; x < w; x++) {
+          const i = y * w + x;
+          const i3 = i * 3;
+          const alpha = isEdgeY || x === 0 || x === w - 1 ? 0 : feathered[i];
+          tiledRgb[i3] = lerp(shiftedRgb[i3], rawRgb[i3], alpha);
+          tiledRgb[i3 + 1] = lerp(shiftedRgb[i3 + 1], rawRgb[i3 + 1], alpha);
+          tiledRgb[i3 + 2] = lerp(shiftedRgb[i3 + 2], rawRgb[i3 + 2], alpha);
         }
       }
     } else {
@@ -231,7 +422,7 @@ function packGrayRgba(field: Float32Array, count: number): Uint8ClampedArray {
 }
 
 /**
- * Stage 2: Height + Multi-scale Normal + Ambient Occlusion + Curvature
+ * Stage 2: Height + Multi-scale Normal + 2D HBAO + Curvature + Directional Scratches
  */
 export function runGeometryStage(
   pre: PreprocessStageResult,
@@ -239,7 +430,10 @@ export function runGeometryStage(
   normalParams: NormalParams,
   aoParams: AoParams,
   microDetailStrength: number,
-  microDetailScale: number
+  microDetailScale: number,
+  scratchAmount = 0,
+  scratchAngle = 15,
+  scratchScale = 18
 ): GeometryStageResult {
   const w = pre.width;
   const h = pre.height;
@@ -298,7 +492,7 @@ export function runGeometryStage(
     heightField[i] = shaped;
   }
 
-  // Multi-scale Normal Map (fine + medium + large + optional micro grain)
+  // Multi-scale Normal Map (fine + medium + large + fBm micro grain + directional scratches)
   const medR = Math.max(2, Math.round(Math.min(w, h) / 180));
   const largeR = Math.max(5, Math.round(Math.min(w, h) / 64));
   const medHeight = toroidalBoxBlur(heightField, w, h, medR, 2);
@@ -306,7 +500,12 @@ export function runGeometryStage(
 
   const microNoise =
     microDetailStrength > 0.001
-      ? toroidalTileableNoise(w, h, Math.max(4, Math.round(microDetailScale)), 901)
+      ? toroidalFbm(w, h, Math.max(4, Math.round(microDetailScale)), 2, 901)
+      : null;
+
+  const scratchField =
+    scratchAmount > 0.001
+      ? toroidalAnisotropicNoise(w, h, scratchScale, scratchAngle, 3001)
       : null;
 
   const normalX = new Float32Array(count);
@@ -342,6 +541,10 @@ export function runGeometryStage(
           weightSum;
         if (microNoise) {
           val += (microNoise[sIdx] - 0.5) * microDetailStrength * 0.14;
+        }
+        if (scratchField) {
+          const groove = clamp01((0.46 - scratchField[sIdx]) * 3.2);
+          val -= groove * scratchAmount * 0.16;
         }
         return val;
       };
@@ -379,20 +582,59 @@ export function runGeometryStage(
     }
   }
 
-  // Ambient Occlusion: multi-radius cavity comparison
-  const aoR1 = Math.max(2, Math.round((aoParams.radius * Math.min(w, h)) / 512));
-  const aoR2 = Math.max(4, Math.round(aoR1 * 2.5));
-  const aoBlur1 = toroidalBoxBlur(heightField, w, h, aoR1, 2);
-  const aoBlur2 = toroidalBoxBlur(heightField, w, h, aoR2, 2);
-
+  // 2D Horizon-Based Ambient Occlusion (8 directions x 6 steps)
   const aoField = new Float32Array(count);
-  for (let i = 0; i < count; i++) {
-    const occ1 = Math.max(0, aoBlur1[i] - heightField[i]);
-    const occ2 = Math.max(0, aoBlur2[i] - heightField[i]);
-    const combinedOcc = (occ1 * 0.65 + occ2 * 0.45) * 3.2 * aoParams.intensity;
-    let ao = clamp01(1 - combinedOcc);
-    ao = clamp01(Math.pow(ao, aoParams.contrast));
-    aoField[i] = ao;
+  const aoR = Math.max(3, Math.round((aoParams.radius * Math.min(w, h)) / 256));
+  const numDirs = 8;
+  const numSteps = 6;
+  const aoElevationScale = Math.max(4.0, aoR * 1.4);
+
+  const rayOffX = new Int32Array(numDirs * numSteps);
+  const rayOffY = new Int32Array(numDirs * numSteps);
+  const rayInvDist = new Float32Array(numDirs * numSteps);
+
+  for (let d = 0; d < numDirs; d++) {
+    const angle = (d * Math.PI * 2) / numDirs;
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
+    for (let s = 0; s < numSteps; s++) {
+      const dist = Math.max(1, Math.round(((s + 1) / numSteps) * aoR));
+      const ox = Math.round(cosA * dist);
+      const oy = Math.round(sinA * dist);
+      const k = d * numSteps + s;
+      rayOffX[k] = ox;
+      rayOffY[k] = oy;
+      rayInvDist[k] = 1 / Math.max(1, Math.hypot(ox, oy));
+    }
+  }
+
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      const idx = row + x;
+      const h0 = heightField[idx];
+      let occSum = 0;
+
+      for (let d = 0; d < numDirs; d++) {
+        let maxSlope = 0;
+        const base = d * numSteps;
+        for (let s = 0; s < numSteps; s++) {
+          const sx = wrapIndex(x + rayOffX[base + s], w);
+          const sy = wrapIndex(y + rayOffY[base + s], h);
+          const dh = (heightField[sy * w + sx] - h0) * aoElevationScale;
+          if (dh > 0) {
+            const slope = dh * rayInvDist[base + s];
+            if (slope > maxSlope) maxSlope = slope;
+          }
+        }
+        occSum += maxSlope / Math.sqrt(1 + maxSlope * maxSlope);
+      }
+
+      const meanOcc = (occSum / numDirs) * aoParams.intensity * 1.15;
+      let ao = clamp01(1 - meanOcc);
+      ao = clamp01(Math.pow(ao, aoParams.contrast));
+      aoField[idx] = ao;
+    }
   }
 
   // Curvature: convex ridges (>0.5) vs concave crevices (<0.5)
@@ -415,6 +657,7 @@ export function runGeometryStage(
     aoRgba: packGrayRgba(aoField, count),
     curvatureField,
     curvatureRgba: packGrayRgba(curvatureField, count),
+    scratchField,
   };
 }
 
@@ -442,12 +685,22 @@ export function runSurfaceStage(
 
   const mossNoise =
     sP.mossAmount > 0.001
-      ? toroidalTileableNoise(w, h, Math.max(4, Math.round(sP.microDetailScale * 0.45)), 404)
+      ? toroidalDomainWarpedFbm(
+          w,
+          h,
+          Math.max(3, Math.round(sP.microDetailScale * 0.28)),
+          3,
+          0.35,
+          404
+        )
       : null;
+
+  const puddleNoise =
+    sP.wetnessAmount > 0.001 ? toroidalDomainWarpedFbm(w, h, 4, 3, 0.35, 811) : null;
 
   const microGrain =
     sP.microDetailStrength > 0.001
-      ? toroidalTileableNoise(w, h, Math.max(6, Math.round(sP.microDetailScale)), 777)
+      ? toroidalFbm(w, h, Math.max(4, Math.round(sP.microDetailScale)), 2, 777)
       : null;
 
   const [wearR, wearG, wearB] = hexToRgb01(sP.edgeWearColor);
@@ -458,6 +711,8 @@ export function runSurfaceStage(
   const roughness = new Uint8ClampedArray(count * 4);
   const metallic = new Uint8ClampedArray(count * 4);
   const orm = new Uint8ClampedArray(count * 4);
+  const normalOut =
+    sP.wetnessAmount > 0.001 ? new Uint8ClampedArray(geo.normalRgba) : geo.normalRgba;
 
   const rMin = Math.min(rP.baseMin, rP.baseMax);
   const rMax = Math.max(rP.baseMin, rP.baseMax);
@@ -557,12 +812,55 @@ export function runSurfaceStage(
       }
     }
 
+    // 5b. Smart Layer: Directional Scratches surface polish/micro-roughness
+    if (sP.scratchAmount > 0.001 && geo.scratchField) {
+      const groove = clamp01((0.46 - geo.scratchField[i]) * 3.2);
+      const ridge = clamp01((geo.scratchField[i] - 0.56) * 2.5);
+      const scratchMask = Math.max(groove, ridge * 0.5) * sP.scratchAmount;
+      if (scratchMask > 0.001) {
+        rough = clamp01(lerp(rough, 0.22 + groove * 0.45, scratchMask * 0.7));
+        albR = clamp01(lerp(albR, albR * 1.15 + 0.04, ridge * sP.scratchAmount * 0.5));
+        albG = clamp01(lerp(albG, albG * 1.15 + 0.04, ridge * sP.scratchAmount * 0.5));
+        albB = clamp01(lerp(albB, albB * 1.15 + 0.04, ridge * sP.scratchAmount * 0.5));
+      }
+    }
+
     // 6. Optional AO bake into Albedo
     if (aoP.albedoBake > 0.001) {
       const aoFactor = lerp(1, aoVal, aoP.albedoBake);
       albR *= aoFactor;
       albG *= aoFactor;
       albB *= aoFactor;
+    }
+
+    // 7. Smart Layer: Wetness & Puddles (applied after AO bake so puddles reflect cleanly)
+    if (sP.wetnessAmount > 0.001 && puddleNoise) {
+      const poolScore = (1 - hVal) * 0.65 + puddleNoise[i] * 0.45;
+      const waterThresh = 1.05 - sP.wetnessLevel * 0.75;
+      const waterMask =
+        smoothstep(waterThresh - 0.08, waterThresh + 0.08, poolScore) * sP.wetnessAmount;
+      const dampMask =
+        smoothstep(waterThresh - 0.22, waterThresh + 0.02, poolScore) * sP.wetnessAmount;
+
+      if (dampMask > 0.001 || waterMask > 0.001) {
+        const darkFactor = lerp(
+          1,
+          1 - 0.45 * sP.wetnessPorosity,
+          clamp01(dampMask * 0.85 + waterMask * 0.35)
+        );
+        albR *= darkFactor;
+        albG *= darkFactor;
+        albB *= darkFactor;
+
+        rough = lerp(rough, rough * 0.55, dampMask * 0.65);
+        rough = lerp(rough, 0.04, waterMask);
+
+        if (waterMask > 0.001) {
+          normalOut[i4] = Math.round(lerp(normalOut[i4], 128, waterMask));
+          normalOut[i4 + 1] = Math.round(lerp(normalOut[i4 + 1], 128, waterMask));
+          normalOut[i4 + 2] = Math.round(lerp(normalOut[i4 + 2], 255, waterMask));
+        }
+      }
     }
 
     const rByte = Math.round(clamp01(rough) * 255);
@@ -595,7 +893,7 @@ export function runSurfaceStage(
     width: w,
     height: h,
     albedo,
-    normal: geo.normalRgba,
+    normal: normalOut,
     heightMap: geo.heightRgba,
     roughness,
     metallic,
@@ -622,6 +920,9 @@ export function generatePbrMaps(
     ao: params.ao,
     microStrength: params.smart.microDetailStrength,
     microScale: params.smart.microDetailScale,
+    scratchAmount: params.smart.scratchAmount,
+    scratchAngle: params.smart.scratchAngle,
+    scratchScale: params.smart.scratchScale,
   });
 
   const sameSource =
@@ -657,7 +958,10 @@ export function generatePbrMaps(
       params.normal,
       params.ao,
       params.smart.microDetailStrength,
-      params.smart.microDetailScale
+      params.smart.microDetailScale,
+      params.smart.scratchAmount,
+      params.smart.scratchAngle,
+      params.smart.scratchScale
     );
     if (cache) {
       cache.geometryKey = geoKey;

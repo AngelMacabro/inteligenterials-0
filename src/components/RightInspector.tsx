@@ -231,9 +231,10 @@ export const RightInspector: React.FC<RightInspectorProps> = ({ params, onChange
                     <span className="text-xs text-slate-300 font-medium block">
                       {t.params.seamlessMode}
                     </span>
-                    <div className="grid grid-cols-2 gap-1 bg-[#0e1118] p-0.5 rounded border border-[#242a3a]">
+                    <div className="grid grid-cols-3 gap-1 bg-[#0e1118] p-0.5 rounded border border-[#242a3a]">
                       {(
                         [
+                          { id: 'quilting', label: t.params.modeQuilting },
                           { id: 'crossfade', label: t.params.modeCrossfade },
                           { id: 'mirror', label: t.params.modeMirror },
                         ] as Array<{ id: SeamlessMode; label: string }>
@@ -242,18 +243,20 @@ export const RightInspector: React.FC<RightInspectorProps> = ({ params, onChange
                           key={m.id}
                           type="button"
                           onClick={() => updatePre('seamlessMode', m.id)}
-                          className={`py-1 px-1.5 rounded text-[10px] font-medium transition-colors cursor-pointer ${
+                          className={`py-1 px-1 rounded text-[10px] font-medium transition-colors cursor-pointer truncate ${
                             params.preprocess.seamlessMode === m.id
                               ? 'bg-[#22293a] text-sky-300'
                               : 'text-slate-400 hover:text-slate-200'
                           }`}
+                          title={m.label}
                         >
                           {m.label}
                         </button>
                       ))}
                     </div>
                   </div>
-                  {params.preprocess.seamlessMode === 'crossfade' && (
+                  {(params.preprocess.seamlessMode === 'crossfade' ||
+                    params.preprocess.seamlessMode === 'quilting') && (
                     <SliderControl
                       label={t.params.seamlessBlend}
                       value={params.preprocess.seamlessBlend}
@@ -770,6 +773,81 @@ export const RightInspector: React.FC<RightInspectorProps> = ({ params, onChange
                 accent="amber"
                 resetHint={t.params.resetHint}
                 onChange={(v) => updateSmart('mossHeightBias', v)}
+              />
+            </SectionCard>
+
+            <SectionCard title={t.params.wetnessSection} accent="amber">
+              <SliderControl
+                label={t.params.wetnessAmount}
+                value={params.smart.wetnessAmount}
+                defaultValue={DEFAULT_PARAMS.smart.wetnessAmount}
+                min={0}
+                max={1}
+                step={0.01}
+                accent="amber"
+                resetHint={t.params.resetHint}
+                onChange={(v) => updateSmart('wetnessAmount', v)}
+              />
+              <SliderControl
+                label={t.params.wetnessLevel}
+                value={params.smart.wetnessLevel}
+                defaultValue={DEFAULT_PARAMS.smart.wetnessLevel}
+                min={0}
+                max={1}
+                step={0.01}
+                accent="amber"
+                resetHint={t.params.resetHint}
+                onChange={(v) => updateSmart('wetnessLevel', v)}
+              />
+              <SliderControl
+                label={t.params.wetnessPorosity}
+                value={params.smart.wetnessPorosity}
+                defaultValue={DEFAULT_PARAMS.smart.wetnessPorosity}
+                min={0}
+                max={1}
+                step={0.01}
+                accent="amber"
+                resetHint={t.params.resetHint}
+                onChange={(v) => updateSmart('wetnessPorosity', v)}
+              />
+            </SectionCard>
+
+            <SectionCard title={t.params.scratchSection} accent="amber" defaultOpen={false}>
+              <SliderControl
+                label={t.params.scratchAmount}
+                value={params.smart.scratchAmount}
+                defaultValue={DEFAULT_PARAMS.smart.scratchAmount}
+                min={0}
+                max={1}
+                step={0.01}
+                accent="amber"
+                resetHint={t.params.resetHint}
+                onChange={(v) => updateSmart('scratchAmount', v)}
+              />
+              <SliderControl
+                label={t.params.scratchAngle}
+                value={params.smart.scratchAngle}
+                defaultValue={DEFAULT_PARAMS.smart.scratchAngle}
+                min={0}
+                max={180}
+                step={1}
+                decimals={0}
+                unit="°"
+                accent="amber"
+                resetHint={t.params.resetHint}
+                onChange={(v) => updateSmart('scratchAngle', v)}
+              />
+              <SliderControl
+                label={t.params.scratchScale}
+                value={params.smart.scratchScale}
+                defaultValue={DEFAULT_PARAMS.smart.scratchScale}
+                min={4}
+                max={48}
+                step={1}
+                decimals={0}
+                accent="amber"
+                resetHint={t.params.resetHint}
+                onChange={(v) => updateSmart('scratchScale', v)}
               />
             </SectionCard>
 

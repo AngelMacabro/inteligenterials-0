@@ -60,6 +60,7 @@ export interface TranslationDict {
     seamlessSection: string;
     seamlessEnabled: string;
     seamlessMode: string;
+    modeQuilting: string;
     modeCrossfade: string;
     modeMirror: string;
     seamlessBlend: string;
@@ -121,6 +122,14 @@ export interface TranslationDict {
     mossAmount: string;
     mossColor: string;
     mossHeightBias: string;
+    wetnessSection: string;
+    wetnessAmount: string;
+    wetnessLevel: string;
+    wetnessPorosity: string;
+    scratchSection: string;
+    scratchAmount: string;
+    scratchAngle: string;
+    scratchScale: string;
     microDetailSection: string;
     microDetailStrength: string;
     microDetailScale: string;
@@ -301,7 +310,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       seamlessSection: 'Repetición Sin Costuras (Tileable)',
       seamlessEnabled: 'Activar Tileable',
       seamlessMode: 'Algoritmo de Unión',
-      modeCrossfade: 'Crossfade Toroidal',
+      modeQuilting: 'Corte Mín. Error',
+      modeCrossfade: 'Crossfade',
       modeMirror: 'Espejo 2×2',
       seamlessBlend: 'Suavizado de Borde',
       delightSection: 'Delighting (Eliminar Sombras)',
@@ -362,6 +372,14 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       mossAmount: 'Cantidad de Musgo',
       mossColor: 'Color de Musgo',
       mossHeightBias: 'Preferencia por Huecos',
+      wetnessSection: 'Humedad y Charcos (Wetness)',
+      wetnessAmount: 'Nivel de Humedad',
+      wetnessLevel: 'Altura de Charcos',
+      wetnessPorosity: 'Oscurecimiento Poroso',
+      scratchSection: 'Rayaduras / Cepillado Anisotrópico',
+      scratchAmount: 'Intensidad de Rayas',
+      scratchAngle: 'Ángulo Direccional',
+      scratchScale: 'Densidad / Escala',
       microDetailSection: 'Micro-Grano Procedural',
       microDetailStrength: 'Intensidad de Grano',
       microDetailScale: 'Escala de Frecuencia',
@@ -540,7 +558,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       seamlessSection: 'Seamless Tiling',
       seamlessEnabled: 'Enable Tileable',
       seamlessMode: 'Blending Mode',
-      modeCrossfade: 'Toroidal Crossfade',
+      modeQuilting: 'Min-Error Cut',
+      modeCrossfade: 'Crossfade',
       modeMirror: '2×2 Mirror',
       seamlessBlend: 'Edge Blend Width',
       delightSection: 'Delighting (Shadow Removal)',
@@ -601,6 +620,14 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       mossAmount: 'Moss Amount',
       mossColor: 'Moss Color',
       mossHeightBias: 'Crevice Bias',
+      wetnessSection: 'Wetness & Puddles',
+      wetnessAmount: 'Wetness Amount',
+      wetnessLevel: 'Puddle Height Level',
+      wetnessPorosity: 'Porosity Darkening',
+      scratchSection: 'Scratches / Anisotropic Brush',
+      scratchAmount: 'Scratch Amount',
+      scratchAngle: 'Direction Angle',
+      scratchScale: 'Frequency Scale',
       microDetailSection: 'Procedural Micro-Grain',
       microDetailStrength: 'Grain Strength',
       microDetailScale: 'Frequency Scale',

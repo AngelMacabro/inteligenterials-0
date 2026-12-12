@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import {
+  toroidalAnisotropicNoise,
+  toroidalDomainWarpedFbm,
+  toroidalFbm,
+  toroidalGradientNoise,
+  toroidalWorleyNoise,
+} from '../filters';
+import {
   generatePbrMaps,
   runGeometryStage,
   runPreprocessStage,
@@ -82,6 +89,17 @@ describe('Smart PBR Processing Engine', () => {
     });
     const mirrorSeamDiff = Math.abs(mirror.lum[0] - mirror.lum[w - 1]);
     expect(mirrorSeamDiff).toBeLessThan(0.05);
+
+    // Quilting minimum-error cut seamless
+    const quilting = runPreprocessStage(raw, w, h, {
+      ...DEFAULT_PARAMS.preprocess,
+      seamlessEnabled: true,
+      seamlessMode: 'quilting',
+      seamlessBlend: 0.25,
+      delightStrength: 0,
+    });
+    const quiltingSeamDiff = Math.abs(quilting.lum[0] - quilting.lum[w - 1]);
+    expect(quiltingSeamDiff).toBeLessThan(0.05);
   });
 
   it('delighting flattens synthetic illumination gradients', () => {
@@ -196,6 +214,107 @@ describe('Smart PBR Processing Engine', () => {
 
     // Verify outputs differ meaningfully
     expect(smartMaps.albedo).not.toEqual(baseMaps.albedo);
+  });
+
+  it('procedural noise suite stays normalized in [0, 1] with spatial variance', () => {
+    const w = 48;
+    const h = 48;
+    const noises = [
+      toroidalGradientNoise(w, h, 6, 101),
+      toroidalFbm(w, h, 4, 3, 202),
+      toroidalDomainWarpedFbm(w, h, 4, 3, 0.35, 303),
+      toroidalWorleyNoise(w, h, 5, 'f1', 404),
+      toroidalWorleyNoise(w, h, 5, 'edge', 404),
+      toroidalAnisotropicNoise(w, h, 16, 33, 505),
+    ];
+
+    for (const buf of noises) {
+      expect(buf.length).toBe(w * h);
+      let minV = 2;
+      let maxV = -1;
+      for (let i = 0; i < buf.length; i++) {
+        if (buf[i] < minV) minV = buf[i];
+        if (buf[i] > maxV) maxV = buf[i];
+      }
+      expect(minV).toBeGreaterThanOrEqual(0);
+      expect(maxV).toBeLessThanOrEqual(1);
+      expect(maxV - minV).toBeGreaterThan(0.2);
+    }
+  });
+
+  it('2D HBAO produces darker occlusion inside a pit than on a raised plateau', () => {
+    const w = 48;
+    const h = 48;
+    const bump = makeBumpPatternRgba(w, h);
+    const pre = runPreprocessStage(bump, w, h, {
+      ...DEFAULT_PARAMS.preprocess,
+      seamlessEnabled: false,
+      delightStrength: 0,
+    });
+
+    const geo = runGeometryStage(
+      pre,
+      { ...DEFAULT_PARAMS.height, blur: 0 },
+      DEFAULT_PARAMS.normal,
+      { ...DEFAULT_PARAMS.ao, intensity: 1.2, radius: 10 },
+      0,
+      16
+    );
+
+    const plateauAo = geo.aoField[24 * w + 24];
+    const wallCreviceAo = geo.aoField[24 * w + 12];
+    expect(wallCreviceAo).toBeLessThan(plateauAo - 0.15);
+  });
+
+  it('wetness puddles lower roughness and flatten normals without mutating cached geo', () => {
+    const w = 48;
+    const h = 48;
+    const bump = makeBumpPatternRgba(w, h);
+
+    const cache = {};
+    const dryParams = cloneParams(DEFAULT_PARAMS);
+    dryParams.preprocess.seamlessEnabled = false;
+    dryParams.preprocess.delightStrength = 0;
+    dryParams.smart.wetnessAmount = 0;
+
+    const wetParams = cloneParams(dryParams);
+    wetParams.smart.wetnessAmount = 1.0;
+    wetParams.smart.wetnessLevel = 0.85;
+    wetParams.smart.wetnessPorosity = 0.9;
+
+    const dryMaps = generatePbrMaps(bump, w, h, dryParams, cache);
+    const dryNormalSnapshot = new Uint8ClampedArray(dryMaps.normal);
+    const wetMaps = generatePbrMaps(bump, w, h, wetParams, cache);
+
+    // Cached dry normal snapshot must remain untouched
+    expect(dryMaps.normal).toEqual(dryNormalSnapshot);
+
+    // Check a low-height pixel (x=4, y=4) gets smoother and darker when wet
+    const lowIdx = (4 * w + 4) * 4;
+    expect(wetMaps.roughness[lowIdx]).toBeLessThan(dryMaps.roughness[lowIdx]);
+    expect(wetMaps.albedo[lowIdx]).toBeLessThanOrEqual(dryMaps.albedo[lowIdx]);
+  });
+
+  it('directional scratches perturb normal and roughness when enabled', () => {
+    const w = 48;
+    const h = 48;
+    const bump = makeBumpPatternRgba(w, h);
+
+    const baseParams = cloneParams(DEFAULT_PARAMS);
+    baseParams.preprocess.seamlessEnabled = false;
+    baseParams.preprocess.delightStrength = 0;
+    baseParams.smart.scratchAmount = 0;
+
+    const scratchParams = cloneParams(baseParams);
+    scratchParams.smart.scratchAmount = 0.9;
+    scratchParams.smart.scratchAngle = 35;
+    scratchParams.smart.scratchScale = 22;
+
+    const baseMaps = generatePbrMaps(bump, w, h, baseParams);
+    const scratchMaps = generatePbrMaps(bump, w, h, scratchParams);
+
+    expect(scratchMaps.normal).not.toEqual(baseMaps.normal);
+    expect(scratchMaps.roughness).not.toEqual(baseMaps.roughness);
   });
 });
 

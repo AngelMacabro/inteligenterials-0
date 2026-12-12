@@ -17,7 +17,7 @@ import {
   saveCustomPreset,
   serializePresetJson,
 } from './engine/presets';
-import { generatePbrMaps, type PbrPipelineCache } from './engine/pbrPipeline';
+import { PbrWorkerClient } from './engine/workerClient';
 import { loadImageFromFile, resizeImageToRgba } from './engine/imageIO';
 import { createSampleTextureCanvas, type SampleTextureId } from './engine/sampleTextures';
 import { exportBundle, triggerDownload, type ExportBundleType } from './engine/exporters';
@@ -76,7 +76,7 @@ const StudioWorkspace: React.FC = () => {
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const pipelineCacheRef = useRef<PbrPipelineCache>({});
+  const workerRef = useRef<PbrWorkerClient | null>(null);
   const lastHistoryPushRef = useRef<number>(0);
 
   const showToast = useCallback((message: string, tone: 'info' | 'error' = 'info') => {
@@ -107,7 +107,6 @@ const StudioWorkspace: React.FC = () => {
         ctx.drawImage(el, sx, sy, side, side, 0, 0, 128, 128);
         setSourceThumbUrl(thumb.toDataURL('image/png'));
       }
-      pipelineCacheRef.current = {};
     },
     []
   );
@@ -181,29 +180,34 @@ const StudioWorkspace: React.FC = () => {
     return resizeImageToRgba(sourceElement, workResolution);
   }, [sourceElement, workResolution]);
 
-  // Run Smart PBR pipeline with debounced animation frame for silky slider responsiveness
+  // Manage background PBR Worker lifecycle
   useEffect(() => {
-    if (!sourceRgba) return;
+    const client = new PbrWorkerClient();
+    workerRef.current = client;
+    return () => {
+      client.dispose();
+      workerRef.current = null;
+    };
+  }, []);
+
+  // Push new source buffer to Worker when image or resolution changes
+  useEffect(() => {
+    if (!sourceRgba || !workerRef.current) return;
+    workerRef.current.setSource(sourceRgba, workResolution, workResolution);
+  }, [sourceRgba, workResolution]);
+
+  // Run Smart PBR pipeline in background Web Worker (non-blocking)
+  useEffect(() => {
+    if (!sourceRgba || !workerRef.current) return;
     let cancelled = false;
-    const raf = requestAnimationFrame(() => {
-      if (cancelled) return;
-      const t0 = performance.now();
-      const result = generatePbrMaps(
-        sourceRgba,
-        workResolution,
-        workResolution,
-        params,
-        pipelineCacheRef.current
-      );
-      const dt = Math.round(performance.now() - t0);
-      if (!cancelled) {
-        setMaps(result);
-        setComputeTimeMs(dt);
+    void workerRef.current.generatePreview(params).then((res) => {
+      if (!cancelled && res) {
+        setMaps(res.maps);
+        setComputeTimeMs(res.computeTimeMs);
       }
     });
     return () => {
       cancelled = true;
-      cancelAnimationFrame(raf);
     };
   }, [sourceRgba, workResolution, params]);
 
@@ -349,12 +353,16 @@ const StudioWorkspace: React.FC = () => {
           options.normalFormat === params.normal.format &&
           maps
             ? maps
-            : generatePbrMaps(
-                resizeImageToRgba(sourceElement, options.resolution),
-                options.resolution,
-                options.resolution,
-                exportParams
-              );
+            : workerRef.current
+              ? await workerRef.current.generateExport(
+                  resizeImageToRgba(sourceElement, options.resolution),
+                  options.resolution,
+                  options.resolution,
+                  exportParams
+                )
+              : null;
+
+        if (!exportMaps) return;
 
         await exportBundle(bundleType, exportMaps, exportParams, options, meshType);
         showToast(t.toasts.exportSuccess);

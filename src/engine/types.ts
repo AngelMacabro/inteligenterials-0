@@ -1,4 +1,4 @@
-export type SeamlessMode = 'crossfade' | 'mirror';
+export type SeamlessMode = 'quilting' | 'crossfade' | 'mirror';
 export type HeightSource = 'luminance' | 'red' | 'green' | 'blue' | 'saturation';
 export type NormalFormat = 'opengl' | 'directx';
 export type MetallicMode = 'uniform' | 'luminance' | 'chroma_split';
@@ -71,6 +71,12 @@ export interface SmartLayerParams {
   mossAmount: number;
   mossColor: string;
   mossHeightBias: number;
+  wetnessAmount: number;
+  wetnessLevel: number;
+  wetnessPorosity: number;
+  scratchAmount: number;
+  scratchAngle: number;
+  scratchScale: number;
   microDetailStrength: number;
   microDetailScale: number;
 }
