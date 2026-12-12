@@ -37,6 +37,7 @@ export type WorkerRequest =
 export interface TransferableMaps {
   width: number;
   height: number;
+  hasAlpha: boolean;
   albedo: ArrayBuffer;
   normal: ArrayBuffer;
   heightMap: ArrayBuffer;
@@ -141,6 +142,7 @@ ctx.onmessage = (ev: MessageEvent<WorkerRequest>) => {
       const payload: TransferableMaps = {
         width: out.width,
         height: out.height,
+        hasAlpha: Boolean(out.hasAlpha),
         albedo: albedoBuf as ArrayBuffer,
         normal: normalBuf as ArrayBuffer,
         heightMap: heightBuf as ArrayBuffer,
@@ -189,6 +191,7 @@ ctx.onmessage = (ev: MessageEvent<WorkerRequest>) => {
       const payload: TransferableMaps = {
         width: out.width,
         height: out.height,
+        hasAlpha: Boolean(out.hasAlpha),
         albedo: out.albedo.buffer as ArrayBuffer,
         normal: out.normal.buffer as ArrayBuffer,
         heightMap: out.heightMap.buffer as ArrayBuffer,

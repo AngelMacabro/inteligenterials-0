@@ -689,7 +689,8 @@ export function runGeometryStage(
 export function runSurfaceStage(
   pre: PreprocessStageResult,
   geo: GeometryStageResult,
-  params: MaterialParams
+  params: MaterialParams,
+  sourceRgba?: Uint8ClampedArray
 ): Omit<GeneratedMaps, 'source'> {
   const w = pre.width;
   const h = pre.height;
@@ -738,6 +739,8 @@ export function runSurfaceStage(
 
   const rMin = Math.min(rP.baseMin, rP.baseMax);
   const rMax = Math.max(rP.baseMin, rP.baseMax);
+  const preserveSourceAlpha = Boolean(sourceRgba && !params.preprocess.seamlessEnabled);
+  let hasAlpha = false;
 
   for (let i = 0; i < count; i++) {
     const i3 = i * 3;
@@ -889,10 +892,13 @@ export function runSurfaceStage(
     const mByte = Math.round(clamp01(metal) * 255);
     const aoByte = Math.round(clamp01(aoVal) * 255);
 
+    const alphaByte = preserveSourceAlpha && sourceRgba ? sourceRgba[i4 + 3] : 255;
+    if (alphaByte < 250) hasAlpha = true;
+
     albedo[i4] = Math.round(clamp01(albR) * 255);
     albedo[i4 + 1] = Math.round(clamp01(albG) * 255);
     albedo[i4 + 2] = Math.round(clamp01(albB) * 255);
-    albedo[i4 + 3] = 255;
+    albedo[i4 + 3] = alphaByte;
 
     roughness[i4] = rByte;
     roughness[i4 + 1] = rByte;
@@ -922,6 +928,7 @@ export function runSurfaceStage(
     ao: geo.aoRgba,
     curvature: geo.curvatureRgba,
     orm,
+    hasAlpha,
   };
 }
 
@@ -1002,7 +1009,7 @@ export function generatePbrMaps(
     }
   }
 
-  const surfaceResult = runSurfaceStage(preResult, geoResult, params);
+  const surfaceResult = runSurfaceStage(preResult, geoResult, params, sourceRgba);
 
   return {
     source: sourceRgba,

@@ -116,6 +116,16 @@ export interface GeneratedMaps {
   ao: Uint8ClampedArray;
   curvature: Uint8ClampedArray;
   orm: Uint8ClampedArray;
+  hasAlpha?: boolean;
+}
+
+export type MaskOutputMode = 'fill' | 'alpha';
+
+export interface CropRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 export type PresetCategory = 'dielectric' | 'metal' | 'organic' | 'architectural';

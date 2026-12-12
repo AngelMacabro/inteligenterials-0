@@ -29,6 +29,7 @@ import {
 } from '../aiDepthUtils';
 import { GpuPbrEngine } from '../gpuPbrEngine';
 import { PbrWorkerClient } from '../workerClient';
+import { applyMaskToRgba } from '../maskProcessor';
 import type { WorkerRequest, WorkerResponse } from '../pbrWorker';
 
 function makeGradientRgba(w: number, h: number): Uint8ClampedArray {
@@ -478,6 +479,48 @@ describe('Smart PBR Processing Engine', () => {
     expect(r2?.computeTimeMs).toBe(4);
     client.dispose();
   });
+
+  it('applyMaskToRgba supports Smart Patch Fill and Alpha Cutout with edge RGB dilation', () => {
+    const w = 32;
+    const h = 32;
+    const rgba = new Uint8ClampedArray(w * h * 4);
+    const mask = new Uint8Array(w * h);
+
+    // Interior masked patch is bright warm red (200, 80, 50), exterior is black (0, 0, 0)
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        const i4 = i * 4;
+        const inMask = x >= 8 && x < 24 && y >= 8 && y < 24;
+        mask[i] = inMask ? 255 : 0;
+        rgba[i4] = inMask ? 200 : 0;
+        rgba[i4 + 1] = inMask ? 80 : 0;
+        rgba[i4 + 2] = inMask ? 50 : 0;
+        rgba[i4 + 3] = 255;
+      }
+    }
+
+    // 1. Fill mode: fills exterior cleanly with warm red interior & opaque alpha 255
+    const filled = applyMaskToRgba(rgba, mask, w, h, 'fill', 2);
+    const cornerIdx = (2 * w + 2) * 4;
+    expect(filled[cornerIdx]).toBeGreaterThan(150);
+    expect(filled[cornerIdx + 3]).toBe(255);
+
+    // 2. Alpha mode: keeps 0 alpha outside and dilates warm red RGB outward (no black halo!)
+    const cutout = applyMaskToRgba(rgba, mask, w, h, 'alpha', 0);
+    expect(cutout[cornerIdx + 3]).toBe(0);
+    expect(cutout[cornerIdx]).toBeGreaterThan(150);
+    expect(cutout[(16 * w + 16) * 4 + 3]).toBe(255);
+
+    // 3. PBR pipeline preserves alpha & sets hasAlpha when seamlessEnabled is false
+    const params = cloneParams(DEFAULT_PARAMS);
+    params.preprocess.seamlessEnabled = false;
+    params.preprocess.delightStrength = 0;
+    const maps = generatePbrMaps(cutout, w, h, params);
+    expect(maps.hasAlpha).toBe(true);
+    expect(maps.albedo[cornerIdx + 3]).toBe(0);
+    expect(maps.albedo[(16 * w + 16) * 4 + 3]).toBe(255);
+  });
 });
 
 describe('Exporters & Preset Serialization', () => {
@@ -564,6 +607,24 @@ describe('Exporters & Preset Serialization', () => {
     expect(uvPy).toContain('ShaderNodeNormalMap');
     expect(uvPy).toContain('ShaderNodeDisplacement');
     expect(uvPy).toContain('add_tex_node("albedo", "sRGB"');
+
+    const alphaTres = generateGodotTres('Leaf Cutout', {
+      ext: 'png',
+      useOrm: true,
+      includeHeight: false,
+      hasAlpha: true,
+    });
+    expect(alphaTres).toContain('transparency = 2');
+    expect(alphaTres).toContain('alpha_scissor_threshold = 0.5');
+
+    const alphaPy = generateBlenderScript('Leaf Cutout', {
+      ext: 'png',
+      includeHeight: false,
+      includeAo: true,
+      hasAlpha: true,
+    });
+    expect(alphaPy).toContain('HAS_ALPHA = True');
+    expect(alphaPy).toContain('links.new(albedo_node.outputs["Alpha"], bsdf.inputs["Alpha"])');
   });
 
   it('round-trips preset JSON serialization cleanly', () => {

@@ -49,6 +49,35 @@ export interface TranslationDict {
     aiDepthRunning: string;
     aiDepthReady: string;
     aiDepthHint: string;
+    cropMaskBtn: string;
+    regionActiveBadge: string;
+    resetRegionBtn: string;
+  };
+  maskModal: {
+    title: string;
+    subtitle: string;
+    toolRect: string;
+    toolBrush: string;
+    toolEraser: string;
+    toolPolygon: string;
+    toolPan: string;
+    lockSquare: string;
+    rotation: string;
+    brushSize: string;
+    feather: string;
+    invertMask: string;
+    clearMask: string;
+    closePolygon: string;
+    polygonHint: string;
+    outputModeTitle: string;
+    modeFill: string;
+    modeFillDesc: string;
+    modeAlpha: string;
+    modeAlphaDesc: string;
+    previewLabel: string;
+    apply: string;
+    cancel: string;
+    resetAll: string;
   };
   presets: {
     standard: { name: string; desc: string };
@@ -232,6 +261,8 @@ export interface TranslationDict {
     aiDepthDone: string;
     aiDepthError: string;
     gpuFallback: string;
+    regionApplied: string;
+    regionReset: string;
   };
 }
 
@@ -285,6 +316,35 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       aiDepthRunning: 'Infiriendo profundidad...',
       aiDepthReady: 'Altura IA activa',
       aiDepthHint: 'Separa relieve real de colores oscuros o sombras (se descarga 1 vez en caché).',
+      cropMaskBtn: 'Recortar / Enmascarar',
+      regionActiveBadge: 'Región activa',
+      resetRegionBtn: 'Imagen original',
+    },
+    maskModal: {
+      title: 'Editor de Región y Máscara',
+      subtitle: 'Aísla un sector de un PNG múltiple o atlas, o pinta una máscara libre para generar un material limpio.',
+      toolRect: 'Rectángulo',
+      toolBrush: 'Pincel',
+      toolEraser: 'Borrador',
+      toolPolygon: 'Polígono',
+      toolPan: 'Mover',
+      lockSquare: 'Cuadrado 1:1',
+      rotation: 'Rotación',
+      brushSize: 'Tamaño Pincel',
+      feather: 'Suavizado Borde',
+      invertMask: 'Invertir Máscara',
+      clearMask: 'Limpiar Máscara',
+      closePolygon: 'Cerrar Polígono',
+      polygonHint: 'Haz clic para añadir vértices; doble clic o pulsa Cerrar para rellenar el área.',
+      outputModeTitle: 'Modo de Salida PBR',
+      modeFill: 'Material Continuo (Relleno Inteligente)',
+      modeFillDesc: 'Rellena las zonas fuera de la máscara muestreando el interior para crear una textura PBR completa y tileable.',
+      modeAlpha: 'Recorte con Transparencia (Alpha Cutout)',
+      modeAlphaDesc: 'Conserva la silueta exacta con transparencia real en 3D, Godot 4, Blender y GLB.',
+      previewLabel: 'Vista previa extraída',
+      apply: 'Aplicar Región',
+      cancel: 'Cancelar',
+      resetAll: 'Restablecer Todo',
     },
     presets: {
       standard: {
@@ -498,6 +558,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       aiDepthDone: 'Mapa de profundidad IA aplicado al relieve',
       aiDepthError: 'No se pudo ejecutar la estimación de profundidad por IA',
       gpuFallback: 'WebGL2 GPU no disponible para esta operación; usando CPU Worker',
+      regionApplied: 'Región / máscara aplicada como fuente',
+      regionReset: 'Imagen original restaurada',
     },
   },
   en: {
@@ -549,6 +611,35 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       aiDepthRunning: 'Estimating depth...',
       aiDepthReady: 'AI Height active',
       aiDepthHint: 'Separates real geometry relief from dark pigments/shadows (cached locally once).',
+      cropMaskBtn: 'Crop / Mask Region',
+      regionActiveBadge: 'Region active',
+      resetRegionBtn: 'Reset to full',
+    },
+    maskModal: {
+      title: 'Region & Mask Editor',
+      subtitle: 'Isolate a sector from a texture atlas or multi-image PNG, or paint a freeform mask.',
+      toolRect: 'Rectangle',
+      toolBrush: 'Brush',
+      toolEraser: 'Eraser',
+      toolPolygon: 'Polygon',
+      toolPan: 'Pan',
+      lockSquare: '1:1 Square',
+      rotation: 'Rotation',
+      brushSize: 'Brush Size',
+      feather: 'Edge Feather',
+      invertMask: 'Invert Mask',
+      clearMask: 'Clear Mask',
+      closePolygon: 'Close Polygon',
+      polygonHint: 'Click to place vertices; double-click or press Close to fill the mask area.',
+      outputModeTitle: 'PBR Output Mode',
+      modeFill: 'Continuous Material (Smart Patch Fill)',
+      modeFillDesc: 'Fills exterior regions using valid interior patches to produce a full, seamlessly tileable PBR texture.',
+      modeAlpha: 'Alpha Cutout (Transparency)',
+      modeAlphaDesc: 'Keeps the exact masked silhouette with real transparency in 3D, Godot 4, Blender, and GLB.',
+      previewLabel: 'Extracted Preview',
+      apply: 'Apply Region',
+      cancel: 'Cancel',
+      resetAll: 'Reset All',
     },
     presets: {
       standard: {
@@ -762,6 +853,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       aiDepthDone: 'AI depth map applied to height relief',
       aiDepthError: 'Failed to run browser AI depth estimation',
       gpuFallback: 'WebGL2 GPU unavailable for this step; falling back to CPU Worker',
+      regionApplied: 'Region / mask applied as source',
+      regionReset: 'Full original image restored',
     },
   },
 };

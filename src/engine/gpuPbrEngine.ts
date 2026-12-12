@@ -1085,8 +1085,17 @@ export class GpuPbrEngine {
     const roughness = new Uint8ClampedArray(byteCount);
     const metallic = new Uint8ClampedArray(byteCount);
 
+    const preserveSourceAlpha = !params.preprocess.seamlessEnabled;
+    let hasAlpha = false;
+
     for (let i = 0; i < size * size; i++) {
       const i4 = i * 4;
+      if (preserveSourceAlpha) {
+        const aByte = sourceRgba[i4 + 3];
+        albedo[i4 + 3] = aByte;
+        if (aByte < 250) hasAlpha = true;
+      }
+
       const hB = geoRaw[i4];
       const aoB = orm[i4];
       const rB = orm[i4 + 1];
@@ -1131,6 +1140,7 @@ export class GpuPbrEngine {
       ao,
       curvature,
       orm,
+      hasAlpha,
     };
   }
 

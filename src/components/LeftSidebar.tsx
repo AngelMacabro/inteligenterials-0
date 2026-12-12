@@ -11,6 +11,8 @@ import {
   Sparkles,
   Loader2,
   X,
+  Scissors,
+  RotateCcw,
 } from 'lucide-react';
 import { useI18n } from '../i18n/LanguageContext';
 import type {
@@ -99,6 +101,9 @@ interface LeftSidebarProps {
   hasAiDepth: boolean;
   onEstimateAiDepth: () => void;
   onClearAiDepth: () => void;
+  regionActive: boolean;
+  onOpenMaskEditor: () => void;
+  onResetRegion: () => void;
 }
 
 export const LeftSidebar: React.FC<LeftSidebarProps> = ({
@@ -123,6 +128,9 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   hasAiDepth,
   onEstimateAiDepth,
   onClearAiDepth,
+  regionActive,
+  onOpenMaskEditor,
+  onResetRegion,
 }) => {
   const { t } = useI18n();
   const [dragging, setDragging] = useState(false);
@@ -230,6 +238,33 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             {seamlessEnabled && <Check className="w-2.5 h-2.5 stroke-[3]" />}
           </span>
         </button>
+
+        {/* Region / Mask Editor Action */}
+        <div className="mt-2 flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onOpenMaskEditor}
+            className={`flex-1 flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium transition-colors cursor-pointer ${
+              regionActive
+                ? 'bg-amber-500/15 border-amber-500/40 text-amber-200 hover:bg-amber-500/25'
+                : 'bg-[#171b24] border-[#252c3d] text-slate-300 hover:border-slate-500'
+            }`}
+          >
+            <Scissors className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+            <span className="truncate">{t.left.cropMaskBtn}</span>
+          </button>
+
+          {regionActive && (
+            <button
+              type="button"
+              onClick={onResetRegion}
+              title={t.left.resetRegionBtn}
+              className="p-1.5 rounded-md bg-[#171b24] hover:bg-[#222838] border border-[#2a3144] text-slate-300 hover:text-amber-300 transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
 
         {/* AI Depth Estimation Card */}
         <div className="mt-2.5 pt-2.5 border-t border-[#1e2330] space-y-1.5">

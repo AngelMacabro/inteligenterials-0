@@ -9,6 +9,7 @@ function hydrateMaps(
   return {
     width: t.width,
     height: t.height,
+    hasAlpha: Boolean(t.hasAlpha),
     source,
     albedo: new Uint8ClampedArray(t.albedo),
     normal: new Uint8ClampedArray(t.normal),

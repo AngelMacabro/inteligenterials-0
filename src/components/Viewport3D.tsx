@@ -268,6 +268,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       updateDataTexture(s.slots.ao, nextMaps.ao, repeat);
     }
 
+    const targetAlphaTest = nextMaps.hasAlpha ? 0.5 : 0;
+    if (s.material.alphaTest !== targetAlphaTest) {
+      s.material.alphaTest = targetAlphaTest;
+      s.material.needsUpdate = true;
+    }
+
     s.material.normalScale.set(1, normFmt === 'directx' ? -1 : 1);
     needsRenderRef.current = true;
   };

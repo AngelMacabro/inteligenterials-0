@@ -7,6 +7,7 @@ import { MapInspector2D } from './components/MapInspector2D';
 import { MapGrid2D } from './components/MapGrid2D';
 import { RightInspector } from './components/RightInspector';
 import { ExportModal } from './components/ExportModal';
+import { RegionMaskModal } from './components/RegionMaskModal';
 import {
   BUILTIN_PRESETS,
   cloneParams,
@@ -30,6 +31,7 @@ import type {
   ExportOptions,
   GeneratedMaps,
   MapChannel,
+  MaskOutputMode,
   MaterialParams,
   MaterialPreset,
   PreviewMeshType,
@@ -48,9 +50,14 @@ const StudioWorkspace: React.FC = () => {
 
   const initialPreset = BUILTIN_PRESETS.find((p) => p.id === 'brick') ?? BUILTIN_PRESETS[0];
 
+  const [rawSourceElement, setRawSourceElement] = useState<
+    HTMLImageElement | HTMLCanvasElement | null
+  >(null);
   const [sourceElement, setSourceElement] = useState<
     HTMLImageElement | HTMLCanvasElement | null
   >(null);
+  const [regionActive, setRegionActive] = useState<boolean>(false);
+  const [maskModalOpen, setMaskModalOpen] = useState<boolean>(false);
   const [sourceThumbUrl, setSourceThumbUrl] = useState<string>('');
   const [sourceDimensions, setSourceDimensions] = useState<{ w: number; h: number }>({
     w: 512,
@@ -113,10 +120,18 @@ const StudioWorkspace: React.FC = () => {
     }, 3200);
   }, []);
 
-  const applyNewSource = useCallback(
-    (el: HTMLImageElement | HTMLCanvasElement, name: string) => {
+  const applyActiveSource = useCallback(
+    (
+      el: HTMLImageElement | HTMLCanvasElement,
+      name: string,
+      isFullReset: boolean
+    ) => {
       const w = el instanceof HTMLImageElement ? el.naturalWidth || el.width : el.width;
       const h = el instanceof HTMLImageElement ? el.naturalHeight || el.height : el.height;
+      if (isFullReset) {
+        setRawSourceElement(el);
+        setRegionActive(false);
+      }
       setSourceElement(el);
       setSourceDimensions({ w, h });
       setMaterialBaseName(name);
@@ -137,6 +152,13 @@ const StudioWorkspace: React.FC = () => {
       setAiStatus({ state: 'idle', progress: 0, backend: null });
     },
     []
+  );
+
+  const applyNewSource = useCallback(
+    (el: HTMLImageElement | HTMLCanvasElement, name: string) => {
+      applyActiveSource(el, name, true);
+    },
+    [applyActiveSource]
   );
 
   // Load initial sample texture on first mount
@@ -350,6 +372,28 @@ const StudioWorkspace: React.FC = () => {
     setAiDepth(null);
     setAiStatus({ state: 'idle', progress: 0, backend: null });
   }, []);
+
+  const handleApplyRegion = useCallback(
+    (extractedCanvas: HTMLCanvasElement, mode: MaskOutputMode) => {
+      setRegionActive(true);
+      applyActiveSource(extractedCanvas, materialBaseName, false);
+      setParams((p) => ({
+        ...p,
+        preprocess: {
+          ...p.preprocess,
+          seamlessEnabled: mode === 'alpha' ? false : p.preprocess.seamlessEnabled,
+        },
+      }));
+      showToast(t.toasts.regionApplied);
+    },
+    [applyActiveSource, materialBaseName, showToast, t.toasts.regionApplied]
+  );
+
+  const handleResetRegion = useCallback(() => {
+    if (!rawSourceElement) return;
+    applyActiveSource(rawSourceElement, materialBaseName, true);
+    showToast(t.toasts.regionReset);
+  }, [applyActiveSource, materialBaseName, rawSourceElement, showToast, t.toasts.regionReset]);
 
   // Update params with debounced Undo snapshot
   const updateParams = useCallback(
@@ -608,6 +652,9 @@ const StudioWorkspace: React.FC = () => {
           hasAiDepth={Boolean(aiDepth)}
           onEstimateAiDepth={() => void handleEstimateAiDepth()}
           onClearAiDepth={handleClearAiDepth}
+          regionActive={regionActive}
+          onOpenMaskEditor={() => setMaskModalOpen(true)}
+          onResetRegion={handleResetRegion}
         />
 
         {/* Center Stage */}
@@ -661,6 +708,13 @@ const StudioWorkspace: React.FC = () => {
         defaultMaterialName={materialBaseName}
         defaultNormalFormat={params.normal.format}
         onExport={handleExportBundle}
+      />
+
+      <RegionMaskModal
+        isOpen={maskModalOpen}
+        sourceElement={rawSourceElement}
+        onClose={() => setMaskModalOpen(false)}
+        onApply={handleApplyRegion}
       />
 
       {/* Toast Notification */}

@@ -25,6 +25,7 @@ export interface GodotTresOptions {
   useOrm: boolean;
   includeHeight: boolean;
   includeAo?: boolean;
+  hasAlpha?: boolean;
   normalScale?: number;
   uvScale?: number;
   resourceBasePath?: string;
@@ -73,6 +74,10 @@ export function generateGodotTres(materialName: string, options: GodotTresOption
   lines.push('');
   lines.push('[resource]');
   lines.push(`resource_name = "${safeName}"`);
+  if (options.hasAlpha) {
+    lines.push('transparency = 2');
+    lines.push('alpha_scissor_threshold = 0.5');
+  }
   lines.push('albedo_texture = ExtResource("1_albedo")');
 
   if (options.useOrm) {
@@ -123,6 +128,7 @@ export interface BlenderScriptOptions {
   ext: 'png' | 'webp';
   includeHeight: boolean;
   includeAo: boolean;
+  hasAlpha?: boolean;
   projection?: BlenderProjectionMode;
   axis?: BlenderAxis;
   realWorldScale?: number;
@@ -176,6 +182,7 @@ BOX_BLEND = ${boxBlend.toFixed(3)}
 MACRO_ANTI_TILE = ${macroAntiTile ? 'True' : 'False'}
 INCLUDE_AO = ${options.includeAo ? 'True' : 'False'}
 INCLUDE_HEIGHT = ${options.includeHeight || useHeightBump ? 'True' : 'False'}
+HAS_ALPHA = ${options.hasAlpha ? 'True' : 'False'}
 
 
 def get_texture_dir():
@@ -541,6 +548,8 @@ def build_material():
         rough_out = rough_var.outputs["Value"]
 
     links.new(color_out, bsdf.inputs["Base Color"])
+    if HAS_ALPHA:
+        links.new(albedo_node.outputs["Alpha"], bsdf.inputs["Alpha"])
 
     rough_clamp = nodes.new(type="ShaderNodeMath")
     rough_clamp.operation = "ADD"
@@ -692,6 +701,7 @@ export async function generateGlbBlob(
     roughness: 1.0,
     metalness: 1.0,
     aoMapIntensity: 1.0,
+    alphaTest: maps.hasAlpha ? 0.5 : 0,
   });
 
   const geometry = buildExportGeometry(meshType);
@@ -815,6 +825,7 @@ export async function exportBundle(
       useOrm: options.godotUseOrm,
       includeHeight: options.includeMaps.height,
       includeAo: options.includeMaps.ao,
+      hasAlpha: Boolean(maps.hasAlpha),
     });
     zip.file(`${safeName}.tres`, tres);
   }
@@ -840,6 +851,7 @@ export async function exportBundle(
       ext,
       includeHeight: needsHeightForBlender,
       includeAo: options.includeMaps.ao,
+      hasAlpha: Boolean(maps.hasAlpha),
       projection: options.blenderProjection,
       axis: options.blenderAxis,
       realWorldScale: options.blenderRealWorldScale,
