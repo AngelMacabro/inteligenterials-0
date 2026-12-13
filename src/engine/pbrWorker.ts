@@ -1,5 +1,5 @@
 import { generatePbrMaps, type AiDepthInput, type PbrPipelineCache } from './pbrPipeline';
-import type { MaterialParams } from './types';
+import type { MaterialParams, MeshBakeInput } from './types';
 
 export type WorkerRequest =
   | {
@@ -12,6 +12,12 @@ export type WorkerRequest =
   | {
       type: 'setAiDepth';
       sourceId: number;
+      width: number;
+      height: number;
+      buffer: ArrayBuffer | null;
+    }
+  | {
+      type: 'setMeshBake';
       width: number;
       height: number;
       buffer: ArrayBuffer | null;
@@ -31,6 +37,9 @@ export type WorkerRequest =
       aiDepthWidth?: number;
       aiDepthHeight?: number;
       aiDepthBuffer?: ArrayBuffer;
+      meshBakeWidth?: number;
+      meshBakeHeight?: number;
+      meshBakeBuffer?: ArrayBuffer;
       params: MaterialParams;
     };
 
@@ -78,6 +87,7 @@ let currentSourceRgba: Uint8ClampedArray | null = null;
 let currentWidth = 0;
 let currentHeight = 0;
 let currentAiDepth: AiDepthInput | null = null;
+let currentMeshBake: MeshBakeInput | null = null;
 let previewCache: PbrPipelineCache = {};
 
 const ctx = self as unknown as {
@@ -111,6 +121,17 @@ ctx.onmessage = (ev: MessageEvent<WorkerRequest>) => {
       return;
     }
 
+    if (msg.type === 'setMeshBake') {
+      currentMeshBake = msg.buffer
+        ? {
+            data: new Uint8ClampedArray(msg.buffer),
+            width: msg.width,
+            height: msg.height,
+          }
+        : null;
+      return;
+    }
+
     if (msg.type === 'generate') {
       if (!currentSourceRgba || msg.sourceId !== currentSourceId) {
         ctx.postMessage({ type: 'cancelled', jobId: msg.jobId });
@@ -123,7 +144,8 @@ ctx.onmessage = (ev: MessageEvent<WorkerRequest>) => {
         currentHeight,
         msg.params,
         previewCache,
-        currentAiDepth
+        currentAiDepth,
+        currentMeshBake
       );
       const computeTimeMs = Math.round(performance.now() - t0);
 
@@ -191,13 +213,22 @@ ctx.onmessage = (ev: MessageEvent<WorkerRequest>) => {
               height: msg.aiDepthHeight,
             }
           : null;
+      const exportMeshBake: MeshBakeInput | null =
+        msg.meshBakeBuffer && msg.meshBakeWidth && msg.meshBakeHeight
+          ? {
+              data: new Uint8ClampedArray(msg.meshBakeBuffer),
+              width: msg.meshBakeWidth,
+              height: msg.meshBakeHeight,
+            }
+          : null;
       const out = generatePbrMaps(
         src,
         msg.width,
         msg.height,
         msg.params,
         undefined,
-        exportAiDepth
+        exportAiDepth,
+        exportMeshBake
       );
 
       const height16Export = out.height16

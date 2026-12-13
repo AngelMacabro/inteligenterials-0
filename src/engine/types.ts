@@ -102,6 +102,10 @@ export interface SmartLayerParams {
   scratchScale: number;
   microDetailStrength: number;
   microDetailScale: number;
+  useMeshGeometry: boolean;
+  meshCurvatureWeight: number;
+  meshUpMossWeight: number;
+  meshBaseDirtWeight: number;
 }
 
 export interface MaterialParams {
@@ -177,13 +181,40 @@ export interface MaterialPreset {
   params: MaterialParams;
 }
 
-export type PreviewMeshType = 'sphere' | 'box' | 'plane' | 'cylinder' | 'torusKnot' | 'rope';
+export type PreviewMeshType = 'sphere' | 'box' | 'plane' | 'cylinder' | 'torusKnot' | 'rope' | 'custom';
 export type EnvironmentPreset = 'studio' | 'daylight' | 'sunset' | 'dramatic';
 export type ViewMode = '3d' | 'split' | '2d';
 export type BlenderProjectionMode = 'box' | 'cylindrical' | 'uv';
 export type BlenderAxis = 'Z' | 'Y' | 'X';
 export type ComputeEngineMode = 'gpu' | 'cpu';
 export type WorkResolution = 256 | 512 | 1024 | 2048;
+
+export interface MeshAnalysis {
+  name: string;
+  vertexCount: number;
+  triangleCount: number;
+  size: { x: number; y: number; z: number };
+  dominantAxis: BlenderAxis;
+  slenderness: number;
+  isTubular: boolean;
+  hasUvs: boolean;
+  uvOutOfBounds: boolean;
+  metersPerU: number;
+  metersPerV: number;
+  uvAspectRatio: number;
+  recommendedProjection: BlenderProjectionMode;
+  recommendedAxis: BlenderAxis;
+  recommendedRealWorldScale: number;
+  recommendedUvScaleU: number;
+  recommendedUvScaleV: number;
+  recommendedSeamlessAxis: SeamlessAxis;
+}
+
+export interface MeshBakeInput {
+  data: Uint8ClampedArray;
+  width: number;
+  height: number;
+}
 
 export interface AiDepthStatus {
   state: 'idle' | 'loading' | 'running' | 'ready' | 'error';
@@ -220,4 +251,6 @@ export interface ExportOptions {
   uvScaleV: number;
   blenderHelicalTwist: number;
   materialSheen: number;
+  blenderAutoFitMesh: boolean;
+  blenderMeshMasking: boolean;
 }

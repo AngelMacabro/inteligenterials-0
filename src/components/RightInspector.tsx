@@ -5,6 +5,7 @@ import {
   Sparkles,
   ChevronDown,
   ChevronRight,
+  Box,
 } from 'lucide-react';
 import { useI18n } from '../i18n/LanguageContext';
 import { DEFAULT_PARAMS } from '../engine/presets';
@@ -25,7 +26,9 @@ interface RightInspectorProps {
   params: MaterialParams;
   hasAiDepth: boolean;
   aiDepthBusy: boolean;
+  hasMeshBake: boolean;
   onTriggerAiDepth: () => void;
+  onTriggerMeshUpload: () => void;
   onChange: (updater: (prev: MaterialParams) => MaterialParams) => void;
 }
 
@@ -125,7 +128,9 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   params,
   hasAiDepth,
   aiDepthBusy,
+  hasMeshBake,
   onTriggerAiDepth,
+  onTriggerMeshUpload,
   onChange,
 }) => {
   const { t } = useI18n();
@@ -931,6 +936,69 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
 
         {tab === 'smart' && (
           <>
+            <SectionCard title={t.params.meshSmartSection} accent="amber" defaultOpen={hasMeshBake}>
+              {!hasMeshBake ? (
+                <div className="space-y-2">
+                  <p className="text-[11px] text-slate-400 leading-snug">
+                    {t.params.meshSmartEmptyHint}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={onTriggerMeshUpload}
+                    className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-xs font-medium text-emerald-200 transition-colors cursor-pointer"
+                  >
+                    <Box className="w-3.5 h-3.5" />
+                    <span>{t.params.meshSmartLoadBtn}</span>
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <ToggleRow
+                    label={t.params.useMeshGeometry}
+                    checked={params.smart.useMeshGeometry}
+                    onChange={(v) => updateSmart('useMeshGeometry', v)}
+                  />
+                  {params.smart.useMeshGeometry && (
+                    <>
+                      <SliderControl
+                        label={t.params.meshCurvatureWeight}
+                        value={params.smart.meshCurvatureWeight}
+                        defaultValue={DEFAULT_PARAMS.smart.meshCurvatureWeight}
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        accent="amber"
+                        resetHint={t.params.resetHint}
+                        onChange={(v) => updateSmart('meshCurvatureWeight', v)}
+                      />
+                      <SliderControl
+                        label={t.params.meshUpMossWeight}
+                        value={params.smart.meshUpMossWeight}
+                        defaultValue={DEFAULT_PARAMS.smart.meshUpMossWeight}
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        accent="amber"
+                        resetHint={t.params.resetHint}
+                        onChange={(v) => updateSmart('meshUpMossWeight', v)}
+                      />
+                      <SliderControl
+                        label={t.params.meshBaseDirtWeight}
+                        value={params.smart.meshBaseDirtWeight}
+                        defaultValue={DEFAULT_PARAMS.smart.meshBaseDirtWeight}
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        accent="amber"
+                        resetHint={t.params.resetHint}
+                        onChange={(v) => updateSmart('meshBaseDirtWeight', v)}
+                      />
+                    </>
+                  )}
+                </>
+              )}
+            </SectionCard>
+
             <SectionCard title={t.params.edgeWearSection} accent="amber">
               <SliderControl
                 label={t.params.edgeWearAmount}

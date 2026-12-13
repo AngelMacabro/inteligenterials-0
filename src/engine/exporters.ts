@@ -167,6 +167,8 @@ export interface BlenderScriptOptions {
   uvScaleV?: number;
   helicalTwist?: number;
   sheen?: number;
+  autoFitMesh?: boolean;
+  meshMasking?: boolean;
 }
 
 /**
@@ -191,6 +193,8 @@ export function generateBlenderScript(
   const sheen = Math.max(0, Math.min(1, options.sheen ?? 0.0));
   const includeEmissive = Boolean(options.includeEmissive);
   const emissionStrength = Math.max(0, options.emissiveIntensity ?? 1.5);
+  const autoFitMesh = Boolean(options.autoFitMesh);
+  const meshMasking = Boolean(options.meshMasking);
   const useHeightBump = projection !== 'uv';
   const defaultRelief = useHeightBump ? 0.65 : 1.0;
 
@@ -228,6 +232,8 @@ UV_SCALE_U = ${uvScaleU.toFixed(3)}
 UV_SCALE_V = ${uvScaleV.toFixed(3)}
 HELICAL_TWIST = ${helicalTwist.toFixed(3)}
 MATERIAL_SHEEN = ${sheen.toFixed(3)}
+AUTO_FIT_ACTIVE_MESH = ${autoFitMesh ? 'True' : 'False'}
+MESH_GEOMETRY_MASKING = ${meshMasking ? 'True' : 'False'}
 
 
 def get_texture_dir():
@@ -493,6 +499,24 @@ def build_material():
     val_scale_v.location = (-1520, -440)
     val_scale_v.parent = ctrl_frame
 
+    target_axis = CYLINDRICAL_AXIS
+    if AUTO_FIT_ACTIVE_MESH:
+        active_obj = getattr(bpy.context, "active_object", None)
+        if active_obj is not None and active_obj.type == "MESH":
+            dims = [max(1e-4, float(d)) for d in active_obj.dimensions]
+            axes = [("X", dims[0]), ("Y", dims[1]), ("Z", dims[2])]
+            axes.sort(key=lambda item: item[1], reverse=True)
+            target_axis = axes[0][0]
+            max_d, mid_d = axes[0][1], axes[1][1]
+            slenderness = max_d / max(1e-4, mid_d)
+            if PROJECTION_MODE == "cylindrical":
+                val_tile.outputs[0].default_value = max(0.05, min(4.0, round(mid_d * math.pi, 3)))
+                val_scale_u.outputs[0].default_value = 1.0
+                val_scale_v.outputs[0].default_value = max(1.0, min(20.0, round(slenderness / math.pi, 2)))
+            else:
+                avg_d = max(0.05, min(4.0, round((dims[0] * dims[1] * dims[2]) ** (1.0 / 3.0), 3)))
+                val_tile.outputs[0].default_value = avg_d
+
     val_emissive = None
     if INCLUDE_EMISSIVE:
         val_emissive = nodes.new(type="ShaderNodeValue")
@@ -548,10 +572,10 @@ def build_material():
         links.new(tex_coord.outputs["Object"], mapping.inputs["Vector"])
         links.new(uv_scale_vec.outputs["Vector"], mapping.inputs["Scale"])
     elif PROJECTION_MODE == "cylindrical":
-        cyl_group = get_or_create_cylindrical_group(CYLINDRICAL_AXIS)
+        cyl_group = get_or_create_cylindrical_group(target_axis)
         cyl_node = nodes.new(type="ShaderNodeGroup")
         cyl_node.node_tree = cyl_group
-        cyl_node.label = f"Cylindrical ({CYLINDRICAL_AXIS} = Axis)"
+        cyl_node.label = f"Cylindrical ({target_axis} = Axis)"
         cyl_node.location = (-720, -140)
         links.new(tex_coord.outputs["Object"], cyl_node.inputs["Vector"])
         links.new(val_scale_u.outputs[0], cyl_node.inputs["Radial Repeat"])
@@ -650,6 +674,66 @@ def build_material():
         links.new(rough_out, rough_var.inputs[0])
         links.new(rough_range.outputs["Result"], rough_var.inputs[1])
         rough_out = rough_var.outputs["Value"]
+
+    if MESH_GEOMETRY_MASKING:
+        geom_frame = nodes.new(type="NodeFrame")
+        geom_frame.label = "Mesh Geometry Masks (Pointiness & Normal.Z)"
+        geom_frame.use_custom_color = True
+        geom_frame.color = (0.14, 0.24, 0.18)
+
+        geom_node = nodes.new(type="ShaderNodeNewGeometry")
+        geom_node.location = (-260, 1020)
+        geom_node.parent = geom_frame
+
+        point_range = nodes.new(type="ShaderNodeMapRange")
+        point_range.location = (-20, 1080)
+        point_range.inputs["From Min"].default_value = 0.50
+        point_range.inputs["From Max"].default_value = 0.62
+        point_range.inputs["To Min"].default_value = 0.0
+        point_range.inputs["To Max"].default_value = 0.35
+        point_range.parent = geom_frame
+        links.new(geom_node.outputs["Pointiness"], point_range.inputs["Value"])
+
+        try:
+            edge_mix = nodes.new(type="ShaderNodeMix")
+            edge_mix.data_type = "RGBA"
+            edge_mix.blend_type = "SCREEN"
+            edge_mix.label = "Mesh Edge Highlight"
+            edge_mix.location = (340, 620)
+            links.new(point_range.outputs["Result"], edge_mix.inputs[0])
+            links.new(color_out, edge_mix.inputs[6])
+            edge_mix.inputs[7].default_value = (0.85, 0.85, 0.88, 1.0)
+            color_out = edge_mix.outputs[2]
+        except Exception:
+            edge_mix_rgb = nodes.new(type="ShaderNodeMixRGB")
+            edge_mix_rgb.blend_type = "SCREEN"
+            edge_mix_rgb.label = "Mesh Edge Highlight"
+            edge_mix_rgb.location = (340, 620)
+            links.new(point_range.outputs["Result"], edge_mix_rgb.inputs["Fac"])
+            links.new(color_out, edge_mix_rgb.inputs[1])
+            edge_mix_rgb.inputs[2].default_value = (0.85, 0.85, 0.88, 1.0)
+            color_out = edge_mix_rgb.outputs["Color"]
+
+        sep_n = nodes.new(type="ShaderNodeSeparateXYZ")
+        sep_n.location = (-20, 900)
+        sep_n.parent = geom_frame
+        links.new(geom_node.outputs["Normal"], sep_n.inputs["Vector"])
+
+        up_range = nodes.new(type="ShaderNodeMapRange")
+        up_range.location = (180, 900)
+        up_range.inputs["From Min"].default_value = 0.35
+        up_range.inputs["From Max"].default_value = 0.85
+        up_range.inputs["To Min"].default_value = 0.0
+        up_range.inputs["To Max"].default_value = 0.18
+        up_range.parent = geom_frame
+        links.new(sep_n.outputs["Z"], up_range.inputs["Value"])
+
+        top_rough_add = nodes.new(type="ShaderNodeMath")
+        top_rough_add.operation = "ADD"
+        top_rough_add.location = (220, -40)
+        links.new(rough_out, top_rough_add.inputs[0])
+        links.new(up_range.outputs["Result"], top_rough_add.inputs[1])
+        rough_out = top_rough_add.outputs["Value"]
 
     links.new(color_out, bsdf.inputs["Base Color"])
     if HAS_ALPHA:
@@ -764,7 +848,21 @@ export function rgbaToBlob(
   });
 }
 
-function buildExportGeometry(meshType: PreviewMeshType): THREE.BufferGeometry {
+function buildExportGeometry(
+  meshType: PreviewMeshType,
+  customGeometry?: THREE.BufferGeometry | null
+): THREE.BufferGeometry {
+  if (meshType === 'custom' && customGeometry) {
+    const geo = customGeometry.clone();
+    if (!geo.getAttribute('normal')) {
+      geo.computeVertexNormals();
+    }
+    const uv = geo.getAttribute('uv');
+    if (uv && !geo.getAttribute('uv1')) {
+      geo.setAttribute('uv1', uv.clone());
+    }
+    return geo;
+  }
   let geo: THREE.BufferGeometry;
   switch (meshType) {
     case 'box':
@@ -795,7 +893,8 @@ export async function generateGlbBlob(
   materialName: string,
   maps: GeneratedMaps,
   meshType: PreviewMeshType = 'sphere',
-  emissiveIntensity = 1.0
+  emissiveIntensity = 1.0,
+  customGeometry?: THREE.BufferGeometry | null
 ): Promise<Blob> {
   const safeName = sanitizeMaterialName(materialName);
   const w = maps.width;
@@ -848,7 +947,7 @@ export async function generateGlbBlob(
       : {}),
   });
 
-  const geometry = buildExportGeometry(meshType);
+  const geometry = buildExportGeometry(meshType, customGeometry);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = `${safeName}_preview`;
 
@@ -902,13 +1001,20 @@ export async function exportBundle(
   maps: GeneratedMaps,
   params: MaterialParams,
   options: ExportOptions,
-  meshType: PreviewMeshType
+  meshType: PreviewMeshType,
+  customGeometry?: THREE.BufferGeometry | null
 ): Promise<void> {
   const safeName = sanitizeMaterialName(options.materialName);
   const ext = options.format;
 
   if (bundleType === 'glb') {
-    const glb = await generateGlbBlob(safeName, maps, meshType, params.emissive.intensity);
+    const glb = await generateGlbBlob(
+      safeName,
+      maps,
+      meshType,
+      params.emissive.intensity,
+      customGeometry
+    );
     triggerDownload(glb, `${safeName}.glb`);
     return;
   }
@@ -1031,12 +1137,20 @@ export async function exportBundle(
       uvScaleV: options.uvScaleV,
       helicalTwist: options.blenderHelicalTwist,
       sheen: options.materialSheen,
+      autoFitMesh: options.blenderAutoFitMesh,
+      meshMasking: options.blenderMeshMasking,
     });
     zip.file(`import_${safeName}_blender.py`, pyScript);
   }
 
   if (bundleType === 'all') {
-    const glb = await generateGlbBlob(safeName, maps, meshType, params.emissive.intensity);
+    const glb = await generateGlbBlob(
+      safeName,
+      maps,
+      meshType,
+      params.emissive.intensity,
+      customGeometry
+    );
     zip.file(`${safeName}.glb`, glb);
   }
 

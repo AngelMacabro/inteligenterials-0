@@ -25,6 +25,7 @@ import { runPreprocessStage, type AiDepthInput } from './engine/pbrPipeline';
 import { loadImageFromFile, resizeImageToRgba } from './engine/imageIO';
 import { createSampleTextureCanvas, type SampleTextureId } from './engine/sampleTextures';
 import { exportBundle, triggerDownload, type ExportBundleType } from './engine/exporters';
+import { loadMeshFromFile, type LoadedMeshBundle } from './engine/meshAnalyzer';
 import type {
   AiDepthStatus,
   ComputeEngineMode,
@@ -73,6 +74,9 @@ const StudioWorkspace: React.FC = () => {
   const [viewMode, setViewMode] = useState<ViewMode>('split');
   const [selectedMap, setSelectedMap] = useState<MapChannel>('albedo');
   const [meshType, setMeshType] = useState<PreviewMeshType>('sphere');
+  const [customMesh, setCustomMesh] = useState<LoadedMeshBundle | null>(null);
+  const [uvRepeatU, setUvRepeatU] = useState<number>(1);
+  const [uvRepeatV, setUvRepeatV] = useState<number>(1);
 
   const [aiDepth, setAiDepth] = useState<AiDepthInput | null>(null);
   const [aiPreprocessSig, setAiPreprocessSig] = useState<string | null>(null);
@@ -101,6 +105,9 @@ const StudioWorkspace: React.FC = () => {
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const meshFileInputRef = useRef<HTMLInputElement>(null);
+  const customMeshRef = useRef<LoadedMeshBundle | null>(null);
+  customMeshRef.current = customMesh;
   const workerRef = useRef<PbrWorkerClient | null>(null);
   const gpuRef = useRef<GpuPbrEngine | null>(null);
   const aiClientRef = useRef<AiDepthClient | null>(null);
@@ -260,8 +267,17 @@ const StudioWorkspace: React.FC = () => {
       gpuRef.current = null;
       aiClient.dispose();
       aiClientRef.current = null;
+      if (customMeshRef.current) {
+        customMeshRef.current.rawGeometry.dispose();
+        customMeshRef.current.viewportGeometry.dispose();
+      }
     };
   }, [gpuSupported]);
+
+  // Push Mesh UV Bake to Worker when custom mesh changes
+  useEffect(() => {
+    workerRef.current?.setMeshBake(customMesh?.bake ?? null);
+  }, [customMesh]);
 
   // Push new source buffer to Worker when image or resolution changes
   useEffect(() => {
@@ -298,7 +314,8 @@ const StudioWorkspace: React.FC = () => {
               req.resolution,
               req.resolution,
               req.params,
-              req.aiDepth
+              req.aiDepth,
+              customMesh?.bake ?? null
             );
             const dt = Math.round(performance.now() - t0);
             setMaps(result);
@@ -329,7 +346,7 @@ const StudioWorkspace: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [sourceRgba, workResolution, params, computeEngine, aiDepth, showToast, t.toasts.gpuFallback]);
+  }, [sourceRgba, workResolution, params, computeEngine, aiDepth, customMesh, showToast, t.toasts.gpuFallback]);
 
   const preprocessGeoSig = useMemo(() => {
     const p = params.preprocess;
@@ -397,6 +414,61 @@ const StudioWorkspace: React.FC = () => {
     setAiPreprocessSig(null);
     setAiStatus({ state: 'idle', progress: 0, backend: null });
   }, []);
+
+  const handleLoadMeshFile = useCallback(
+    async (file: File) => {
+      try {
+        const bundle = await loadMeshFromFile(file);
+        setCustomMesh((prev) => {
+          if (prev) {
+            prev.rawGeometry.dispose();
+            prev.viewportGeometry.dispose();
+          }
+          return bundle;
+        });
+        setMeshType('custom');
+        showToast(t.toasts.meshLoaded);
+      } catch (err) {
+        console.error(err);
+        showToast(t.toasts.meshError, 'error');
+      }
+    },
+    [showToast, t.toasts.meshError, t.toasts.meshLoaded]
+  );
+
+  const handleClearCustomMesh = useCallback(() => {
+    setCustomMesh((prev) => {
+      if (prev) {
+        prev.rawGeometry.dispose();
+        prev.viewportGeometry.dispose();
+      }
+      return null;
+    });
+    setMeshType((curr) => (curr === 'custom' ? 'sphere' : curr));
+    setParams((p) => ({
+      ...p,
+      smart: { ...p.smart, useMeshGeometry: false },
+    }));
+  }, []);
+
+  const handleAutoAdaptMesh = useCallback(() => {
+    if (!customMesh) return;
+    const { analysis } = customMesh;
+    setUvRepeatU(analysis.recommendedUvScaleU);
+    setUvRepeatV(analysis.recommendedUvScaleV);
+    setParams((p) => ({
+      ...p,
+      preprocess: {
+        ...p.preprocess,
+        seamlessAxis: analysis.recommendedSeamlessAxis,
+      },
+      smart: {
+        ...p.smart,
+        useMeshGeometry: Boolean(customMesh.bake),
+      },
+    }));
+    showToast(t.toasts.meshAdapted);
+  }, [customMesh, showToast, t.toasts.meshAdapted]);
 
   const handleApplyRegion = useCallback(
     (extractedCanvas: HTMLCanvasElement, mode: MaskOutputMode) => {
@@ -573,7 +645,8 @@ const StudioWorkspace: React.FC = () => {
                 options.resolution,
                 options.resolution,
                 exportParams,
-                aiDepth
+                aiDepth,
+                customMesh?.bake ?? null
               );
             } catch {
               exportMaps = null;
@@ -585,14 +658,22 @@ const StudioWorkspace: React.FC = () => {
               options.resolution,
               options.resolution,
               exportParams,
-              aiDepth
+              aiDepth,
+              customMesh?.bake ?? null
             );
           }
         }
 
         if (!exportMaps) return;
 
-        await exportBundle(bundleType, exportMaps, exportParams, options, meshType);
+        await exportBundle(
+          bundleType,
+          exportMaps,
+          exportParams,
+          options,
+          meshType,
+          meshType === 'custom' ? customMesh?.rawGeometry ?? null : null
+        );
         showToast(t.toasts.exportSuccess);
       } catch (err) {
         console.error(err);
@@ -602,6 +683,7 @@ const StudioWorkspace: React.FC = () => {
     [
       maps,
       meshType,
+      customMesh,
       params,
       aiDepth,
       computeEngine,
@@ -623,6 +705,17 @@ const StudioWorkspace: React.FC = () => {
         onChange={(e) => {
           const file = e.target.files?.[0];
           if (file) void handleImageFile(file);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={meshFileInputRef}
+        type="file"
+        accept=".glb,.gltf,.obj"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void handleLoadMeshFile(file);
           e.target.value = '';
         }}
       />
@@ -698,7 +791,16 @@ const StudioWorkspace: React.FC = () => {
                 normalFormat={params.normal.format}
                 emissiveIntensity={params.emissive.intensity}
                 meshType={meshType}
+                customGeometry={customMesh?.viewportGeometry ?? null}
+                meshAnalysis={customMesh?.analysis ?? null}
+                uvRepeatU={uvRepeatU}
+                uvRepeatV={uvRepeatV}
+                onUvRepeatUChange={setUvRepeatU}
+                onUvRepeatVChange={setUvRepeatV}
                 onMeshTypeChange={setMeshType}
+                onTriggerMeshUpload={() => meshFileInputRef.current?.click()}
+                onClearCustomMesh={handleClearCustomMesh}
+                onAutoAdaptMesh={handleAutoAdaptMesh}
                 onNotify={showToast}
               />
               {viewMode === 'split' && (
@@ -725,7 +827,9 @@ const StudioWorkspace: React.FC = () => {
           params={params}
           hasAiDepth={Boolean(aiDepth)}
           aiDepthBusy={aiStatus.state === 'loading' || aiStatus.state === 'running'}
+          hasMeshBake={Boolean(customMesh?.bake)}
           onTriggerAiDepth={() => void handleEstimateAiDepth()}
+          onTriggerMeshUpload={() => meshFileInputRef.current?.click()}
           onChange={updateParams}
         />
       </main>
@@ -735,6 +839,9 @@ const StudioWorkspace: React.FC = () => {
         onClose={() => setExportOpen(false)}
         defaultMaterialName={materialBaseName}
         defaultNormalFormat={params.normal.format}
+        defaultUvScaleU={uvRepeatU}
+        defaultUvScaleV={uvRepeatV}
+        meshAnalysis={customMesh?.analysis ?? null}
         onExport={handleExportBundle}
       />
 

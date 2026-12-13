@@ -1,6 +1,6 @@
 import { generatePbrMaps, type AiDepthInput, type PbrPipelineCache } from './pbrPipeline';
 import type { TransferableMaps, WorkerResponse } from './pbrWorker';
-import type { GeneratedMaps, MaterialParams } from './types';
+import type { GeneratedMaps, MaterialParams, MeshBakeInput } from './types';
 
 function hydrateMaps(
   source: Uint8ClampedArray,
@@ -32,6 +32,7 @@ export class PbrWorkerClient {
   private currentWidth = 0;
   private currentHeight = 0;
   private currentAiDepth: AiDepthInput | null = null;
+  private currentMeshBake: MeshBakeInput | null = null;
 
   private nextJobId = 1;
   private previewInFlight = false;
@@ -233,6 +234,31 @@ export class PbrWorkerClient {
     }
   }
 
+  setMeshBake(meshBake: MeshBakeInput | null): void {
+    this.currentMeshBake = meshBake;
+    if (this.worker) {
+      if (meshBake) {
+        const copy = meshBake.data.slice();
+        this.worker.postMessage(
+          {
+            type: 'setMeshBake',
+            width: meshBake.width,
+            height: meshBake.height,
+            buffer: copy.buffer,
+          },
+          [copy.buffer]
+        );
+      } else {
+        this.worker.postMessage({
+          type: 'setMeshBake',
+          width: 0,
+          height: 0,
+          buffer: null,
+        });
+      }
+    }
+  }
+
   generatePreview(
     params: MaterialParams
   ): Promise<{ maps: GeneratedMaps; computeTimeMs: number } | null> {
@@ -248,7 +274,8 @@ export class PbrWorkerClient {
         this.currentHeight,
         params,
         this.syncCache,
-        this.currentAiDepth
+        this.currentAiDepth,
+        this.currentMeshBake
       );
       return Promise.resolve({
         maps,
@@ -273,19 +300,22 @@ export class PbrWorkerClient {
     width: number,
     height: number,
     params: MaterialParams,
-    aiDepth: AiDepthInput | null = null
+    aiDepth: AiDepthInput | null = null,
+    meshBake: MeshBakeInput | null = null
   ): Promise<GeneratedMaps> {
     if (!this.worker) {
       return Promise.resolve(
-        generatePbrMaps(sourceRgba, width, height, params, undefined, aiDepth)
+        generatePbrMaps(sourceRgba, width, height, params, undefined, aiDepth, meshBake)
       );
     }
 
     const jobId = this.nextJobId++;
     const copy = sourceRgba.slice();
     const aiCopy = aiDepth ? aiDepth.data.slice() : null;
+    const meshCopy = meshBake ? meshBake.data.slice() : null;
     const transfers: Transferable[] = [copy.buffer];
     if (aiCopy) transfers.push(aiCopy.buffer);
+    if (meshCopy) transfers.push(meshCopy.buffer);
 
     return new Promise((resolve, reject) => {
       this.exportResolvers.set(jobId, { sourceRef: sourceRgba, resolve, reject });
@@ -299,6 +329,9 @@ export class PbrWorkerClient {
           aiDepthWidth: aiDepth?.width,
           aiDepthHeight: aiDepth?.height,
           aiDepthBuffer: aiCopy?.buffer,
+          meshBakeWidth: meshBake?.width,
+          meshBakeHeight: meshBake?.height,
+          meshBakeBuffer: meshCopy?.buffer,
           params,
         },
         transfers

@@ -4,11 +4,12 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
-import { RotateCw, Focus, SunMedium, Box, Upload, Eye, EyeOff, X, Loader2 } from 'lucide-react';
+import { RotateCw, Focus, SunMedium, Box, Upload, Eye, EyeOff, X, Loader2, Wand2 } from 'lucide-react';
 import { useI18n } from '../i18n/LanguageContext';
 import type {
   EnvironmentPreset,
   GeneratedMaps,
+  MeshAnalysis,
   NormalFormat,
   PreviewMeshType,
 } from '../engine/types';
@@ -18,7 +19,16 @@ interface Viewport3DProps {
   normalFormat: NormalFormat;
   emissiveIntensity: number;
   meshType: PreviewMeshType;
+  customGeometry: THREE.BufferGeometry | null;
+  meshAnalysis: MeshAnalysis | null;
+  uvRepeatU: number;
+  uvRepeatV: number;
+  onUvRepeatUChange: (u: number) => void;
+  onUvRepeatVChange: (v: number) => void;
   onMeshTypeChange: (m: PreviewMeshType) => void;
+  onTriggerMeshUpload: () => void;
+  onClearCustomMesh: () => void;
+  onAutoAdaptMesh: () => void;
   onNotify?: (msg: string, tone?: 'info' | 'error') => void;
 }
 
@@ -224,7 +234,16 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   normalFormat,
   emissiveIntensity,
   meshType,
+  customGeometry,
+  meshAnalysis,
+  uvRepeatU,
+  uvRepeatV,
+  onUvRepeatUChange,
+  onUvRepeatVChange,
   onMeshTypeChange,
+  onTriggerMeshUpload,
+  onClearCustomMesh,
+  onAutoAdaptMesh,
   onNotify,
 }) => {
   const { t } = useI18n();
@@ -236,8 +255,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const [hdriLoading, setHdriLoading] = useState<boolean>(false);
   const [showHdriBg, setShowHdriBg] = useState<boolean>(false);
   const [exposure, setExposure] = useState<number>(1.05);
-  const [uvRepeatU, setUvRepeatU] = useState<number>(1);
-  const [uvRepeatV, setUvRepeatV] = useState<number>(1);
   const [displacementScale, setDisplacementScale] = useState<number>(0.035);
   const [lightAngle, setLightAngle] = useState<number>(35);
   const [autoRotate, setAutoRotate] = useState<boolean>(true);
@@ -466,20 +483,23 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     };
   }, []);
 
-  // Update Geometry when meshType changes
+  // Update Geometry when meshType or customGeometry changes
   useEffect(() => {
     const s = sceneRef.current;
     if (!s) return;
     const oldGeo = s.mesh.geometry;
-    s.mesh.geometry = createPreviewGeometry(meshType);
+    s.mesh.geometry =
+      meshType === 'custom' && customGeometry
+        ? customGeometry.clone()
+        : createPreviewGeometry(meshType);
     s.mesh.rotation.set(meshType === 'plane' ? -0.35 : 0, 0, 0);
     oldGeo.dispose();
     if (meshType === 'rope') {
-      setUvRepeatU(1);
-      setUvRepeatV(6);
+      onUvRepeatUChange(1);
+      onUvRepeatVChange(6);
     }
     needsRenderRef.current = true;
-  }, [meshType]);
+  }, [meshType, customGeometry, onUvRepeatUChange, onUvRepeatVChange]);
 
   // Update Procedural Environment (only when not using a custom HDRI)
   useEffect(() => {
@@ -649,6 +669,42 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               {m.label}
             </button>
           ))}
+
+          <div className="h-3.5 w-px bg-[#272e40]" />
+
+          {meshAnalysis ? (
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => onMeshTypeChange('custom')}
+                className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer max-w-[110px] truncate ${
+                  meshType === 'custom'
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                    : 'text-emerald-200/80 hover:bg-[#1e2433] border border-transparent'
+                }`}
+                title={meshAnalysis.name}
+              >
+                {meshAnalysis.name}
+              </button>
+              <button
+                type="button"
+                onClick={onClearCustomMesh}
+                title={t.viewport.clearMesh}
+                className="p-1 rounded text-slate-400 hover:text-rose-300 hover:bg-[#1e2433] cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={onTriggerMeshUpload}
+              className="flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-slate-300 hover:text-emerald-200 hover:bg-[#1e2433] transition-colors cursor-pointer"
+            >
+              <Upload className="w-3 h-3 text-emerald-400" />
+              <span>{t.viewport.loadMesh}</span>
+            </button>
+          )}
         </div>
 
         <div className="pointer-events-auto flex items-center gap-1.5 bg-[#121620]/85 backdrop-blur-md border border-[#272e40] rounded-lg px-2 py-1 shadow-lg">
@@ -732,6 +788,44 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         </div>
       </div>
 
+      {/* Mesh Analysis & Auto-Adapt Card (shown when a custom mesh is loaded) */}
+      {meshAnalysis && (
+        <div className="absolute top-14 left-3 pointer-events-auto bg-[#121620]/90 backdrop-blur-md border border-[#272e40] rounded-lg px-2.5 py-2 shadow-lg max-w-xs space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-[10px]">
+            <span className="font-semibold text-emerald-300 truncate">{meshAnalysis.name}</span>
+            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">
+              {meshAnalysis.isTubular
+                ? `${t.viewport.meshTubularTag} (${meshAnalysis.dominantAxis})`
+                : t.viewport.meshVolumeTag}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] text-slate-400 font-mono">
+            <span>
+              {meshAnalysis.size.x.toFixed(2)}×{meshAnalysis.size.y.toFixed(2)}×{meshAnalysis.size.z.toFixed(2)}m
+            </span>
+            <span>
+              {meshAnalysis.triangleCount.toLocaleString()} {t.viewport.meshTriangles}
+            </span>
+            <span className={meshAnalysis.hasUvs ? 'text-sky-300' : 'text-amber-300'}>
+              {meshAnalysis.hasUvs ? t.viewport.meshStatsUvOk : t.viewport.meshStatsNoUv}
+            </span>
+          </div>
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <span className="text-[10px] font-mono text-slate-400">
+              UV Rec: {meshAnalysis.recommendedUvScaleU}× / {meshAnalysis.recommendedUvScaleV}×
+            </span>
+            <button
+              type="button"
+              onClick={onAutoAdaptMesh}
+              className="flex items-center gap-1 px-2 py-1 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/45 text-[10px] font-semibold text-sky-200 transition-colors cursor-pointer"
+            >
+              <Wand2 className="w-3 h-3" />
+              <span>{t.viewport.meshAutoAdapt}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Bottom floating viewport tuning bar */}
       <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
         <div className="pointer-events-auto flex flex-wrap items-center gap-3 bg-[#121620]/85 backdrop-blur-md border border-[#272e40] rounded-lg px-3 py-1.5 shadow-lg text-xs">
@@ -741,9 +835,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               <button
                 key={`u-${rep}`}
                 type="button"
-                onClick={() => setUvRepeatU(rep)}
+                onClick={() => onUvRepeatUChange(rep)}
                 className={`px-1.5 py-0.5 rounded text-[11px] font-mono cursor-pointer ${
-                  uvRepeatU === rep
+                  Math.abs(uvRepeatU - rep) < 0.01
                     ? 'bg-sky-500/25 text-sky-300'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
@@ -751,6 +845,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 {rep}×
               </button>
             ))}
+            {![1, 2, 3, 4].some((r) => Math.abs(uvRepeatU - r) < 0.01) && (
+              <span className="px-1.5 py-0.5 rounded text-[11px] font-mono bg-sky-500/25 text-sky-300">
+                {uvRepeatU.toFixed(1)}×
+              </span>
+            )}
           </div>
 
           <div className="h-3.5 w-px bg-[#272e40]" />
@@ -761,9 +860,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               <button
                 key={`v-${rep}`}
                 type="button"
-                onClick={() => setUvRepeatV(rep)}
+                onClick={() => onUvRepeatVChange(rep)}
                 className={`px-1.5 py-0.5 rounded text-[11px] font-mono cursor-pointer ${
-                  uvRepeatV === rep
+                  Math.abs(uvRepeatV - rep) < 0.01
                     ? 'bg-amber-500/25 text-amber-300'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
@@ -771,6 +870,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
                 {rep}×
               </button>
             ))}
+            {![1, 2, 4, 6, 12].some((r) => Math.abs(uvRepeatV - r) < 0.01) && (
+              <span className="px-1.5 py-0.5 rounded text-[11px] font-mono bg-amber-500/25 text-amber-300">
+                {uvRepeatV.toFixed(1)}×
+              </span>
+            )}
           </div>
 
           <div className="h-3.5 w-px bg-[#272e40]" />

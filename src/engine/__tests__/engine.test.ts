@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { inflateSync } from 'node:zlib';
+import * as THREE from 'three';
 import {
   toroidalAnisotropicNoise,
   toroidalDomainWarpedFbm,
@@ -33,6 +34,7 @@ import {
 import { GpuPbrEngine } from '../gpuPbrEngine';
 import { PbrWorkerClient } from '../workerClient';
 import { applyMaskToRgba } from '../maskProcessor';
+import { analyzeBufferGeometry, bakeMeshUvMaps } from '../meshAnalyzer';
 import { computeCrc32, encodeGray16Png } from '../png16';
 import type { WorkerRequest, WorkerResponse } from '../pbrWorker';
 
@@ -984,6 +986,136 @@ describe('Exporters & Preset Serialization', () => {
     expect(neonPy).toContain('add_tex_node("emissive", "sRGB"');
     expect(neonPy).toContain('Emission Color');
     expect(neonPy).toContain('Emission Strength');
+
+    const meshPy = generateBlenderScript('Hero Prop', {
+      ext: 'png',
+      includeHeight: true,
+      includeAo: true,
+      projection: 'cylindrical',
+      axis: 'Y',
+      autoFitMesh: true,
+      meshMasking: true,
+    });
+    expect(meshPy).toContain('AUTO_FIT_ACTIVE_MESH = True');
+    expect(meshPy).toContain('MESH_GEOMETRY_MASKING = True');
+    expect(meshPy).toContain('ShaderNodeNewGeometry');
+    expect(meshPy).toContain('Pointiness');
+  });
+
+  it('analyzes mesh proportions/UV density and bakes UV attributes to drive mesh-aware Smart Layers', () => {
+    // 1. Tall tubular cylinder detection
+    const cylGeo = new THREE.CylinderGeometry(0.15, 0.15, 2.4, 24, 1);
+    const cylAnalysis = analyzeBufferGeometry(cylGeo, 'RopeSegment');
+    expect(cylAnalysis.dominantAxis).toBe('Y');
+    expect(cylAnalysis.isTubular).toBe(true);
+    expect(cylAnalysis.recommendedProjection).toBe('cylindrical');
+    expect(cylAnalysis.recommendedSeamlessAxis).toBe('y');
+    cylGeo.dispose();
+
+    // 2. Stretched rectangular plane UV aspect detection (4m x 2m over [0..1] UV)
+    const planeGeo = new THREE.PlaneGeometry(4, 2, 1, 1);
+    const planeAnalysis = analyzeBufferGeometry(planeGeo, 'WallPanel');
+    expect(planeAnalysis.hasUvs).toBe(true);
+    expect(planeAnalysis.uvAspectRatio).toBeCloseTo(2.0, 2);
+    expect(planeAnalysis.recommendedUvScaleU).toBe(2);
+    expect(planeAnalysis.recommendedUvScaleV).toBe(1);
+    planeGeo.dispose();
+
+    // 3. UV attribute bake on unwrapped SphereGeometry (upward poles + vertical height + convex curvature)
+    const sphereGeo = new THREE.SphereGeometry(1, 24, 16);
+    const bake = bakeMeshUvMaps(sphereGeo, 64);
+    expect(bake).not.toBeNull();
+    expect(bake!.width).toBe(64);
+    expect(bake!.data.length).toBe(64 * 64 * 4);
+    let maxCurv = 0;
+    let maxUp = 0;
+    let minUp = 255;
+    let maxH = 0;
+    let minH = 255;
+    for (let i = 0; i < 64 * 64; i++) {
+      const r = bake!.data[i * 4];
+      const g = bake!.data[i * 4 + 1];
+      const b = bake!.data[i * 4 + 2];
+      if (r > maxCurv) maxCurv = r;
+      if (g > maxUp) maxUp = g;
+      if (g < minUp) minUp = g;
+      if (b > maxH) maxH = b;
+      if (b < minH) minH = b;
+    }
+    expect(maxCurv).toBeGreaterThan(140);
+    expect(maxUp).toBeGreaterThan(200);
+    expect(minUp).toBeLessThan(40);
+    expect(maxH).toBeGreaterThan(220);
+    expect(minH).toBeLessThan(35);
+    sphereGeo.dispose();
+
+    // 4. Mesh-aware Smart Layers apply curvature edge wear, upward-only moss, and base dirt
+    const w = 16;
+    const h = 16;
+    const flatGray = new Uint8ClampedArray(w * h * 4);
+    const meshBakeData = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i4 = (y * w + x) * 4;
+        flatGray[i4] = 128;
+        flatGray[i4 + 1] = 128;
+        flatGray[i4 + 2] = 128;
+        flatGray[i4 + 3] = 255;
+
+        // Top half (y < 8): upward normal (G=255), high height (B=255), beveled left (x < 8: R=240)
+        // Bottom half (y >= 8): downward normal (G=0), base bottom (B=0), flat (R=128)
+        const isTop = y < h / 2;
+        const isBevel = x < w / 2 && isTop;
+        meshBakeData[i4] = isBevel ? 240 : 128;
+        meshBakeData[i4 + 1] = isTop ? 255 : 0;
+        meshBakeData[i4 + 2] = isTop ? 255 : 0;
+        meshBakeData[i4 + 3] = 255;
+      }
+    }
+
+    const params = cloneParams(DEFAULT_PARAMS);
+    params.preprocess.seamlessEnabled = false;
+    params.preprocess.delightStrength = 0;
+    params.metallic.mode = 'uniform';
+    params.metallic.baseValue = 0;
+    params.smart.useMeshGeometry = true;
+    params.smart.meshCurvatureWeight = 1.0;
+    params.smart.meshUpMossWeight = 1.0;
+    params.smart.meshBaseDirtWeight = 1.0;
+    params.smart.edgeWearAmount = 1.0;
+    params.smart.edgeWearMetallic = 1.0;
+    params.smart.cavityDirtAmount = 1.0;
+    params.smart.mossAmount = 0.0;
+
+    const wearDirtMaps = generatePbrMaps(flatGray, w, h, params, undefined, null, {
+      data: meshBakeData,
+      width: w,
+      height: h,
+    });
+
+    // Beveled pixel (x=2, y=2) gets metallic edge wear while flat top (x=12, y=2) stays non-metallic
+    expect(wearDirtMaps.metallic[(2 * w + 2) * 4]).toBeGreaterThan(180);
+    expect(wearDirtMaps.metallic[(2 * w + 12) * 4]).toBe(0);
+    // Bottom base pixel (x=12, y=12) gets dirt darkening from base heightMask=0 while top flat stays cleaner
+    expect(wearDirtMaps.albedo[(12 * w + 12) * 4]).toBeLessThan(
+      wearDirtMaps.albedo[(2 * w + 12) * 4]
+    );
+
+    // Upward-only moss covers top flat (upMask=255) with green tint and leaves downward bottom (upMask=0) untouched
+    const mossOnlyParams = cloneParams(params);
+    mossOnlyParams.smart.edgeWearAmount = 0;
+    mossOnlyParams.smart.cavityDirtAmount = 0;
+    mossOnlyParams.smart.mossAmount = 0.9;
+    mossOnlyParams.smart.mossColor = '#22aa22';
+    const mossMaps = generatePbrMaps(flatGray, w, h, mossOnlyParams, undefined, null, {
+      data: meshBakeData,
+      width: w,
+      height: h,
+    });
+    const topFlatIdx = (2 * w + 12) * 4;
+    const botFlatIdx = (12 * w + 12) * 4;
+    expect(mossMaps.albedo[topFlatIdx + 1]).toBeGreaterThan(mossMaps.albedo[topFlatIdx] + 20);
+    expect(mossMaps.albedo[botFlatIdx]).toBe(mossMaps.albedo[botFlatIdx + 1]);
   });
 
   it('round-trips preset JSON serialization cleanly', () => {

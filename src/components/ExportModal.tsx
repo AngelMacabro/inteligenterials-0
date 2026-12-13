@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   X,
   Package,
@@ -19,6 +19,7 @@ import type {
   BlenderProjectionMode,
   ExportMapSelection,
   ExportOptions,
+  MeshAnalysis,
   NormalFormat,
 } from '../engine/types';
 
@@ -27,6 +28,9 @@ interface ExportModalProps {
   onClose: () => void;
   defaultMaterialName: string;
   defaultNormalFormat: NormalFormat;
+  defaultUvScaleU: number;
+  defaultUvScaleV: number;
+  meshAnalysis: MeshAnalysis | null;
   onExport: (bundleType: ExportBundleType, options: ExportOptions) => Promise<void>;
 }
 
@@ -35,6 +39,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   onClose,
   defaultMaterialName,
   defaultNormalFormat,
+  defaultUvScaleU,
+  defaultUvScaleV,
+  meshAnalysis,
   onExport,
 }) => {
   const { t } = useI18n();
@@ -49,6 +56,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [blenderRealWorldScale, setBlenderRealWorldScale] = useState<number>(1.0);
   const [blenderBoxBlend, setBlenderBoxBlend] = useState<number>(0.2);
   const [blenderMacroAntiTile, setBlenderMacroAntiTile] = useState<boolean>(true);
+  const [blenderAutoFitMesh, setBlenderAutoFitMesh] = useState<boolean>(false);
+  const [blenderMeshMasking, setBlenderMeshMasking] = useState<boolean>(false);
   const [uvScaleU, setUvScaleU] = useState<number>(1.0);
   const [uvScaleV, setUvScaleV] = useState<number>(1.0);
   const [blenderHelicalTwist, setBlenderHelicalTwist] = useState<number>(0.0);
@@ -64,6 +73,17 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     emissive: true,
   });
   const [busyBundle, setBusyBundle] = useState<ExportBundleType | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setUvScaleU(defaultUvScaleU);
+    setUvScaleV(defaultUvScaleV);
+    if (meshAnalysis) {
+      setBlenderProjection(meshAnalysis.recommendedProjection);
+      setBlenderAxis(meshAnalysis.recommendedAxis);
+      setBlenderRealWorldScale(meshAnalysis.recommendedRealWorldScale);
+    }
+  }, [isOpen, meshAnalysis, defaultUvScaleU, defaultUvScaleV]);
 
   if (!isOpen) return null;
 
@@ -94,6 +114,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         uvScaleV,
         blenderHelicalTwist,
         materialSheen,
+        blenderAutoFitMesh,
+        blenderMeshMasking,
       });
     } finally {
       setBusyBundle(null);
@@ -126,10 +148,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       desc: t.exportModal.blenderDesc,
       icon: Layers,
     },
-    {
+            {
       type: 'glb',
       title: t.exportModal.glbTitle,
-      desc: t.exportModal.glbDesc,
+      desc: meshAnalysis ? `${t.exportModal.glbDesc} · ${t.exportModal.glbCustomMeshNote}` : t.exportModal.glbDesc,
       icon: Box,
     },
     {
@@ -520,6 +542,54 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 <div
                   className={`w-4 h-4 rounded-full bg-white transition-transform ${
                     blenderMacroAntiTile ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 pt-1 border-t border-[#1c2231]">
+              <div>
+                <div className="text-xs font-medium text-slate-200">
+                  {t.exportModal.blenderAutoFitMesh}
+                </div>
+                <div className="text-[10px] text-slate-400">
+                  {t.exportModal.blenderAutoFitMeshHint}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBlenderAutoFitMesh((v) => !v)}
+                className={`w-10 h-5 rounded-full p-0.5 transition-colors shrink-0 cursor-pointer ${
+                  blenderAutoFitMesh ? 'bg-amber-500' : 'bg-[#272e40]'
+                }`}
+              >
+                <div
+                  className={`w-4 h-4 rounded-full bg-white transition-transform ${
+                    blenderAutoFitMesh ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 pt-1 border-t border-[#1c2231]">
+              <div>
+                <div className="text-xs font-medium text-slate-200">
+                  {t.exportModal.blenderMeshMasking}
+                </div>
+                <div className="text-[10px] text-slate-400">
+                  {t.exportModal.blenderMeshMaskingHint}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBlenderMeshMasking((v) => !v)}
+                className={`w-10 h-5 rounded-full p-0.5 transition-colors shrink-0 cursor-pointer ${
+                  blenderMeshMasking ? 'bg-emerald-500' : 'bg-[#272e40]'
+                }`}
+              >
+                <div
+                  className={`w-4 h-4 rounded-full bg-white transition-transform ${
+                    blenderMeshMasking ? 'translate-x-5' : 'translate-x-0'
                   }`}
                 />
               </button>

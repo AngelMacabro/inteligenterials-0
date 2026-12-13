@@ -199,6 +199,13 @@ export interface TranslationDict {
     microDetailSection: string;
     microDetailStrength: string;
     microDetailScale: string;
+    meshSmartSection: string;
+    useMeshGeometry: string;
+    meshCurvatureWeight: string;
+    meshUpMossWeight: string;
+    meshBaseDirtWeight: string;
+    meshSmartEmptyHint: string;
+    meshSmartLoadBtn: string;
     resetHint: string;
   };
   maps: {
@@ -222,6 +229,15 @@ export interface TranslationDict {
     cylinder: string;
     torusKnot: string;
     rope: string;
+    customMesh: string;
+    loadMesh: string;
+    clearMesh: string;
+    meshAutoAdapt: string;
+    meshStatsUvOk: string;
+    meshStatsNoUv: string;
+    meshTubularTag: string;
+    meshVolumeTag: string;
+    meshTriangles: string;
     environment: string;
     envStudio: string;
     envDaylight: string;
@@ -275,6 +291,11 @@ export interface TranslationDict {
     blenderTwist: string;
     materialSheen: string;
     materialSheenHint: string;
+    blenderAutoFitMesh: string;
+    blenderAutoFitMeshHint: string;
+    blenderMeshMasking: string;
+    blenderMeshMaskingHint: string;
+    glbCustomMeshNote: string;
     includedMaps: string;
     actionsTitle: string;
     exporting: string;
@@ -306,6 +327,9 @@ export interface TranslationDict {
     regionReset: string;
     hdriLoaded: string;
     hdriError: string;
+    meshLoaded: string;
+    meshError: string;
+    meshAdapted: string;
   };
 }
 
@@ -542,6 +566,13 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       microDetailSection: 'Micro-Grano Procedural',
       microDetailStrength: 'Intensidad de Grano',
       microDetailScale: 'Escala de Frecuencia',
+      meshSmartSection: 'Capa Inteligente según Mesh (UV Bake)',
+      useMeshGeometry: 'Usar Geometría Real de Mesh',
+      meshCurvatureWeight: 'Aristas Mesh -> Desgaste',
+      meshUpMossWeight: 'Caras Superiores -> Musgo',
+      meshBaseDirtWeight: 'Base / Altura -> Suciedad y Charcos',
+      meshSmartEmptyHint: 'Carga un modelo .glb / .obj con UVs en el visor 3D para hornear sus aristas, dirección superior y altura real.',
+      meshSmartLoadBtn: 'Cargar Mesh 3D',
       resetHint: 'Doble clic en un deslizador para restablecer su valor',
     },
     maps: {
@@ -565,6 +596,15 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       cylinder: 'Cilindro',
       torusKnot: 'Nudo Toroidal',
       rope: 'Cuerda',
+      customMesh: 'Tu Mesh',
+      loadMesh: 'Mesh .glb/.obj',
+      clearMesh: 'Quitar mesh personalizada',
+      meshAutoAdapt: 'Auto-Adaptar a Mesh',
+      meshStatsUvOk: 'UVs válidas',
+      meshStatsNoUv: 'Sin UVs',
+      meshTubularTag: 'Tubular / Alargada',
+      meshVolumeTag: 'Volumen',
+      meshTriangles: 'triángulos',
       environment: 'Iluminación',
       envStudio: 'Estudio Neutro',
       envDaylight: 'Luz de Día',
@@ -618,6 +658,11 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       blenderTwist: 'Torsión Helicoidal (Twist)',
       materialSheen: 'Brillo de Fibras / Pelusa (Sheen)',
       materialSheenHint: 'Añade reflejo rasante tipo tela o cuerda de cáñamo en Blender y Godot.',
+      blenderAutoFitMesh: 'Auto-Ajustar a Objeto Activo (Blender)',
+      blenderAutoFitMeshHint: 'Mide obj.dimensions al ejecutar el script y configura eje dominante y repetición UV automáticamente.',
+      blenderMeshMasking: 'Máscaras por Geometría (Pointiness & Normal.Z)',
+      blenderMeshMaskingHint: 'Usa las aristas y caras superiores reales de la mesh de Blender para modular desgaste y rugosidad.',
+      glbCustomMeshNote: 'Se exportará directamente sobre tu mesh personalizada cargada.',
       includedMaps: 'Mapas a Incluir en el Paquete',
       actionsTitle: 'Selecciona un Formato de Salida',
       exporting: 'Renderizando mapas en alta resolución...',
@@ -649,6 +694,9 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       regionReset: 'Imagen original restaurada',
       hdriLoaded: 'HDRI personalizado cargado en el visor 3D',
       hdriError: 'No se pudo cargar el archivo .hdr / .exr',
+      meshLoaded: 'Mesh 3D cargada y analizada correctamente',
+      meshError: 'No se pudo leer el archivo .glb / .gltf / .obj',
+      meshAdapted: 'Repetición UV y ejes adaptados a las proporciones de la mesh',
     },
   },
   en: {
@@ -883,6 +931,13 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       microDetailSection: 'Procedural Micro-Grain',
       microDetailStrength: 'Grain Strength',
       microDetailScale: 'Frequency Scale',
+      meshSmartSection: 'Mesh-Aware Smart Layers (UV Bake)',
+      useMeshGeometry: 'Drive Layers from Loaded Mesh',
+      meshCurvatureWeight: 'Mesh Bevels -> Edge Wear',
+      meshUpMossWeight: 'Upward Faces -> Moss',
+      meshBaseDirtWeight: 'Mesh Base Height -> Dirt & Puddles',
+      meshSmartEmptyHint: 'Load a .glb / .obj model with UVs in the 3D viewport to bake real edges, upward faces, and vertical height.',
+      meshSmartLoadBtn: 'Load 3D Mesh',
       resetHint: 'Double-click any slider to reset to default',
     },
     maps: {
@@ -906,6 +961,15 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       cylinder: 'Cylinder',
       torusKnot: 'Torus Knot',
       rope: 'Rope',
+      customMesh: 'Custom Mesh',
+      loadMesh: 'Mesh .glb/.obj',
+      clearMesh: 'Remove custom mesh',
+      meshAutoAdapt: 'Auto-Adapt to Mesh',
+      meshStatsUvOk: 'UVs OK',
+      meshStatsNoUv: 'No UVs',
+      meshTubularTag: 'Tubular / Elongated',
+      meshVolumeTag: 'Volume',
+      meshTriangles: 'triangles',
       environment: 'Environment',
       envStudio: 'Neutral Studio',
       envDaylight: 'Daylight',
@@ -959,6 +1023,11 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       blenderTwist: 'Helical Twist',
       materialSheen: 'Fiber Sheen / Fuzz',
       materialSheenHint: 'Adds grazing-angle fiber sheen for rope, cloth, and hemp in Blender & Godot.',
+      blenderAutoFitMesh: 'Auto-Fit to Active Mesh on Run',
+      blenderAutoFitMeshHint: 'Reads obj.dimensions in Blender when executing the script to adapt axis and UV scale automatically.',
+      blenderMeshMasking: 'Real Geometry Masks (Pointiness & Normal.Z)',
+      blenderMeshMaskingHint: 'Uses Blender mesh bevels and upward normals to subtly modulate edge brightness and top roughness.',
+      glbCustomMeshNote: 'Will export directly onto your loaded custom mesh.',
       includedMaps: 'Maps Included in Bundle',
       actionsTitle: 'Choose an Output Bundle',
       exporting: 'Rendering high-resolution maps...',
@@ -990,6 +1059,9 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       regionReset: 'Full original image restored',
       hdriLoaded: 'Custom HDRI loaded into 3D viewport',
       hdriError: 'Failed to load .hdr / .exr environment file',
+      meshLoaded: '3D mesh loaded and analyzed',
+      meshError: 'Failed to parse .glb / .gltf / .obj mesh file',
+      meshAdapted: 'UV repeat and axes adapted to mesh proportions',
     },
   },
 };

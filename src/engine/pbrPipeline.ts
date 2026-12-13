@@ -15,6 +15,7 @@ import { resampleFloatField } from './aiDepthUtils';
 import type {
   GeneratedMaps,
   MaterialParams,
+  MeshBakeInput,
   PreprocessParams,
   HeightParams,
   NormalParams,
@@ -810,6 +811,34 @@ export function runGeometryStage(
   };
 }
 
+function sampleMeshBakeAt(
+  bake: MeshBakeInput,
+  u: number,
+  v: number
+): [number, number, number] {
+  const bw = bake.width;
+  const bh = bake.height;
+  const fx = clamp01(u) * (bw - 1);
+  const fy = clamp01(v) * (bh - 1);
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const x1 = Math.min(bw - 1, x0 + 1);
+  const y1 = Math.min(bh - 1, y0 + 1);
+  const tx = fx - x0;
+  const ty = fy - y0;
+
+  const i00 = (y0 * bw + x0) * 4;
+  const i10 = (y0 * bw + x1) * 4;
+  const i01 = (y1 * bw + x0) * 4;
+  const i11 = (y1 * bw + x1) * 4;
+  const d = bake.data;
+
+  const r = lerp(lerp(d[i00], d[i10], tx), lerp(d[i01], d[i11], tx), ty) / 255;
+  const g = lerp(lerp(d[i00 + 1], d[i10 + 1], tx), lerp(d[i01 + 1], d[i11 + 1], tx), ty) / 255;
+  const b = lerp(lerp(d[i00 + 2], d[i10 + 2], tx), lerp(d[i01 + 2], d[i11 + 2], tx), ty) / 255;
+  return [r, g, b];
+}
+
 /**
  * Stage 3: Roughness + Smart Metallic + Smart Weathering Layers + ORM Packing
  */
@@ -817,7 +846,8 @@ export function runSurfaceStage(
   pre: PreprocessStageResult,
   geo: GeometryStageResult,
   params: MaterialParams,
-  sourceRgba?: Uint8ClampedArray
+  sourceRgba?: Uint8ClampedArray,
+  meshBake: MeshBakeInput | null = null
 ): Omit<GeneratedMaps, 'source'> {
   const w = pre.width;
   const h = pre.height;
@@ -870,6 +900,10 @@ export function runSurfaceStage(
   const rMin = Math.min(rP.baseMin, rP.baseMax);
   const rMax = Math.max(rP.baseMin, rP.baseMax);
   const preserveSourceAlpha = Boolean(sourceRgba && !params.preprocess.seamlessEnabled);
+  const useMeshGeo = Boolean(sP.useMeshGeometry && meshBake);
+  const meshCurvW = clamp01(sP.meshCurvatureWeight ?? 0.7);
+  const meshUpW = clamp01(sP.meshUpMossWeight ?? 0.75);
+  const meshBaseW = clamp01(sP.meshBaseDirtWeight ?? 0.65);
   let hasAlpha = false;
 
   for (let i = 0; i < count; i++) {
@@ -883,6 +917,19 @@ export function runSurfaceStage(
     const hVal = geo.heightField[i];
     const aoVal = geo.aoField[i];
     const curvVal = geo.curvatureField[i];
+
+    let meshCurv = 0.5;
+    let meshUp = 1.0;
+    let meshHeight = 0.5;
+    if (useMeshGeo && meshBake) {
+      const px = i % w;
+      const py = Math.floor(i / w);
+      [meshCurv, meshUp, meshHeight] = sampleMeshBakeAt(
+        meshBake,
+        (px + 0.5) / w,
+        (py + 0.5) / h
+      );
+    }
 
     // 1. Roughness calculation
     const localVar = Math.abs(hVal - localVarBlur[i]) * 3.5 * rP.varianceBoost;
@@ -929,7 +976,8 @@ export function runSurfaceStage(
 
     // 3. Smart Layer: Edge Wear
     if (sP.edgeWearAmount > 0.001) {
-      const wear = clamp01((curvVal - 0.53) * 4.5 * sP.edgeWearAmount);
+      const effectiveCurv = useMeshGeo ? lerp(curvVal, meshCurv, meshCurvW) : curvVal;
+      const wear = clamp01((effectiveCurv - 0.53) * 4.5 * sP.edgeWearAmount);
       if (wear > 0.001) {
         albR = lerp(albR, wearR, wear * 0.85);
         albG = lerp(albG, wearG, wear * 0.85);
@@ -941,7 +989,8 @@ export function runSurfaceStage(
 
     // 4. Smart Layer: Cavity Dirt
     if (sP.cavityDirtAmount > 0.001) {
-      const dirt = clamp01((1 - aoVal) * 1.55 * sP.cavityDirtAmount);
+      const baseDirt = useMeshGeo ? (1 - meshHeight) * meshBaseW * 1.15 : 0;
+      const dirt = clamp01(((1 - aoVal) * 1.55 + baseDirt) * sP.cavityDirtAmount);
       if (dirt > 0.001) {
         albR = lerp(albR, dirtR, dirt * 0.88);
         albG = lerp(albG, dirtG, dirt * 0.88);
@@ -955,9 +1004,12 @@ export function runSurfaceStage(
     if (sP.mossAmount > 0.001 && mossNoise) {
       const creviceFactor = lerp(1 - hVal, 1 - aoVal, 0.55);
       const biasFactor = lerp(0.5, creviceFactor, sP.mossHeightBias);
-      const mossMask = clamp01(
+      let mossMask = clamp01(
         (mossNoise[i] * 0.65 + biasFactor * 0.65 - (1 - sP.mossAmount) * 0.85) * 2.4
       );
+      if (useMeshGeo) {
+        mossMask *= lerp(1, meshUp, meshUpW);
+      }
       if (mossMask > 0.001) {
         albR = lerp(albR, mossR, mossMask * 0.9);
         albG = lerp(albG, mossG, mossMask * 0.9);
@@ -990,7 +1042,8 @@ export function runSurfaceStage(
 
     // 7. Smart Layer: Wetness & Puddles (applied after AO bake so puddles reflect cleanly)
     if (sP.wetnessAmount > 0.001 && puddleNoise) {
-      const poolScore = (1 - hVal) * 0.65 + puddleNoise[i] * 0.45;
+      const basePoolBoost = useMeshGeo ? (1 - meshHeight) * meshBaseW * 0.45 : 0;
+      const poolScore = (1 - hVal) * 0.65 + puddleNoise[i] * 0.45 + basePoolBoost;
       const waterThresh = 1.05 - sP.wetnessLevel * 0.75;
       const waterMask =
         smoothstep(waterThresh - 0.08, waterThresh + 0.08, poolScore) * sP.wetnessAmount;
@@ -1104,7 +1157,8 @@ export function generatePbrMaps(
   height: number,
   params: MaterialParams,
   cache?: PbrPipelineCache,
-  aiDepth: AiDepthInput | null = null
+  aiDepth: AiDepthInput | null = null,
+  meshBake: MeshBakeInput | null = null
 ): GeneratedMaps {
   const preKey = stableKey(params.preprocess);
   const geoKey = stableKey({
@@ -1172,7 +1226,7 @@ export function generatePbrMaps(
     }
   }
 
-  const surfaceResult = runSurfaceStage(preResult, geoResult, params, sourceRgba);
+  const surfaceResult = runSurfaceStage(preResult, geoResult, params, sourceRgba, meshBake);
 
   return {
     source: sourceRgba,

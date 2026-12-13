@@ -1,6 +1,6 @@
 import { hexToRgb01 } from './filters';
 import { runPreprocessStage, type AiDepthInput } from './pbrPipeline';
-import type { GeneratedMaps, MaterialParams } from './types';
+import type { GeneratedMaps, MaterialParams, MeshBakeInput } from './types';
 
 const VERT_SRC = `#version 300 es
 precision highp float;
@@ -427,6 +427,7 @@ uniform sampler2D uHeightInfo;  // G=sat
 uniform sampler2D uGeoTex;      // R=height, G=ao, B=curvature, A=scratch
 uniform sampler2D uLocalVarTex; // R=localVarBlur
 uniform sampler2D uNormalTex;
+uniform sampler2D uMeshBakeTex; // R=meshCurv, G=upMask, B=meshHeight
 
 uniform float uRoughMin;
 uniform float uRoughMax;
@@ -473,6 +474,11 @@ uniform float uEmissiveTol;
 uniform int uEmissiveUseSource;
 uniform vec3 uEmissiveTint;
 
+uniform int uUseMeshGeo;
+uniform float uMeshCurvW;
+uniform float uMeshUpW;
+uniform float uMeshBaseW;
+
 layout(location = 0) out vec4 outAlbedo;
 layout(location = 1) out vec4 outNormal;
 layout(location = 2) out vec4 outOrm;
@@ -492,6 +498,7 @@ void main() {
 
   vec3 normalRgb = texture(uNormalTex, vUv).rgb;
   float localVarBlur = texture(uLocalVarTex, vUv).r;
+  vec3 meshBake = uUseMeshGeo == 1 ? texture(uMeshBakeTex, vUv).rgb : vec3(0.5, 1.0, 0.5);
 
   // 1. Roughness
   float localVar = abs(hVal - localVarBlur) * 3.5 * uVarianceBoost;
@@ -526,7 +533,8 @@ void main() {
 
   // 3. Edge Wear
   if (uEdgeWearAmt > 0.001) {
-    float wear = clamp((curvVal - 0.53) * 4.5 * uEdgeWearAmt, 0.0, 1.0);
+    float effCurv = uUseMeshGeo == 1 ? mix(curvVal, meshBake.r, uMeshCurvW) : curvVal;
+    float wear = clamp((effCurv - 0.53) * 4.5 * uEdgeWearAmt, 0.0, 1.0);
     if (wear > 0.001) {
       alb = mix(alb, uEdgeWearColor, wear * 0.85);
       metal = mix(metal, uEdgeWearMetal, wear);
@@ -536,7 +544,8 @@ void main() {
 
   // 4. Cavity Dirt
   if (uDirtAmt > 0.001) {
-    float dirt = clamp((1.0 - aoVal) * 1.55 * uDirtAmt, 0.0, 1.0);
+    float baseDirt = uUseMeshGeo == 1 ? (1.0 - meshBake.b) * uMeshBaseW * 1.15 : 0.0;
+    float dirt = clamp(((1.0 - aoVal) * 1.55 + baseDirt) * uDirtAmt, 0.0, 1.0);
     if (dirt > 0.001) {
       alb = mix(alb, uDirtColor, dirt * 0.88);
       rough = mix(rough, uDirtRough, dirt);
@@ -550,6 +559,9 @@ void main() {
     float creviceFactor = mix(1.0 - hVal, 1.0 - aoVal, 0.55);
     float biasFactor = mix(0.5, creviceFactor, uMossBias);
     float mossMask = clamp((mn * 0.65 + biasFactor * 0.65 - (1.0 - uMossAmt) * 0.85) * 2.4, 0.0, 1.0);
+    if (uUseMeshGeo == 1) {
+      mossMask *= mix(1.0, meshBake.g, uMeshUpW);
+    }
     if (mossMask > 0.001) {
       alb = mix(alb, uMossColor, mossMask * 0.9);
       rough = mix(rough, 0.92, mossMask);
@@ -576,7 +588,8 @@ void main() {
   // 7. Wetness & Puddles
   if (uWetAmt > 0.001) {
     float pn = toroidalWarpedFbm(vUv, 4.0, 0.35, 811.0);
-    float poolScore = (1.0 - hVal) * 0.65 + pn * 0.45;
+    float basePool = uUseMeshGeo == 1 ? (1.0 - meshBake.b) * uMeshBaseW * 0.45 : 0.0;
+    float poolScore = (1.0 - hVal) * 0.65 + pn * 0.45 + basePool;
     float wt = 1.05 - uWetLevel * 0.75;
     float waterMask = smoothstep(wt - 0.08, wt + 0.08, poolScore) * uWetAmt;
     float dampMask = smoothstep(wt - 0.22, wt + 0.02, poolScore) * uWetAmt;
@@ -633,10 +646,12 @@ export class GpuPbrEngine {
 
   private sourceTex: WebGLTexture;
   private aiDepthTex: WebGLTexture;
+  private meshBakeTex: WebGLTexture;
   private uploadedSourceRef: Uint8ClampedArray | null = null;
   private uploadedSourceW = 0;
   private uploadedSourceH = 0;
   private uploadedAiRef: Float32Array | null = null;
+  private uploadedMeshBakeRef: Uint8ClampedArray | null = null;
   private uploadedQuiltKey = '';
   private cachedQuiltedRgba: Uint8ClampedArray | null = null;
 
@@ -701,6 +716,7 @@ export class GpuPbrEngine {
 
     this.sourceTex = this.createTexture(1, 1, null);
     this.aiDepthTex = this.createTexture(1, 1, null);
+    this.meshBakeTex = this.createTexture(1, 1, new Uint8Array([128, 255, 128, 255]));
   }
 
   private compileShader(type: number, source: string): WebGLShader {
@@ -864,7 +880,8 @@ export class GpuPbrEngine {
     width: number,
     height: number,
     params: MaterialParams,
-    aiDepth: AiDepthInput | null = null
+    aiDepth: AiDepthInput | null = null,
+    meshBake: MeshBakeInput | null = null
   ): GeneratedMaps {
     if (this.disposed) {
       throw new Error('GpuPbrEngine has been disposed');
@@ -963,6 +980,24 @@ export class GpuPbrEngine {
         gl.RGBA,
         gl.UNSIGNED_BYTE,
         aiBytes
+      );
+    }
+
+    // Upload Mesh Bake texture if changed
+    if (meshBake && this.uploadedMeshBakeRef !== meshBake.data) {
+      this.uploadedMeshBakeRef = meshBake.data;
+      gl.bindTexture(gl.TEXTURE_2D, this.meshBakeTex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA8,
+        meshBake.width,
+        meshBake.height,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        new Uint8Array(meshBake.data.buffer, meshBake.data.byteOffset, meshBake.data.byteLength)
       );
     }
 
@@ -1095,6 +1130,7 @@ export class GpuPbrEngine {
     this.bindTex(2, this.fboGeo.textures[0], gl.getUniformLocation(this.progSurface, 'uGeoTex'));
     this.bindTex(3, this.fboMed.textures[0], gl.getUniformLocation(this.progSurface, 'uLocalVarTex'));
     this.bindTex(4, this.fboGeo.textures[1], gl.getUniformLocation(this.progSurface, 'uNormalTex'));
+    this.bindTex(5, this.meshBakeTex, gl.getUniformLocation(this.progSurface, 'uMeshBakeTex'));
 
     gl.uniform1f(gl.getUniformLocation(this.progSurface, 'uRoughMin'), params.roughness.baseMin);
     gl.uniform1f(gl.getUniformLocation(this.progSurface, 'uRoughMax'), params.roughness.baseMax);
@@ -1147,6 +1183,12 @@ export class GpuPbrEngine {
     gl.uniform1f(gl.getUniformLocation(this.progSurface, 'uEmissiveTol'), eP.colorTolerance);
     gl.uniform1i(gl.getUniformLocation(this.progSurface, 'uEmissiveUseSource'), eP.useSourceColor ? 1 : 0);
     gl.uniform3f(gl.getUniformLocation(this.progSurface, 'uEmissiveTint'), eTintR, eTintG, eTintB);
+
+    const useMeshGeo = Boolean(params.smart.useMeshGeometry && meshBake);
+    gl.uniform1i(gl.getUniformLocation(this.progSurface, 'uUseMeshGeo'), useMeshGeo ? 1 : 0);
+    gl.uniform1f(gl.getUniformLocation(this.progSurface, 'uMeshCurvW'), params.smart.meshCurvatureWeight ?? 0.7);
+    gl.uniform1f(gl.getUniformLocation(this.progSurface, 'uMeshUpW'), params.smart.meshUpMossWeight ?? 0.75);
+    gl.uniform1f(gl.getUniformLocation(this.progSurface, 'uMeshBaseW'), params.smart.meshBaseDirtWeight ?? 0.65);
 
     this.drawQuad(this.fboSurface, size);
 
@@ -1266,6 +1308,7 @@ export class GpuPbrEngine {
     ].forEach((f) => this.deleteFbo(f));
     gl.deleteTexture(this.sourceTex);
     gl.deleteTexture(this.aiDepthTex);
+    gl.deleteTexture(this.meshBakeTex);
     gl.deleteProgram(this.progSeamless);
     gl.deleteProgram(this.progBlur);
     gl.deleteProgram(this.progGrade);

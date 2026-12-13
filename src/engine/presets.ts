@@ -91,6 +91,10 @@ export const DEFAULT_PARAMS: MaterialParams = {
     scratchScale: 18,
     microDetailStrength: 0.15,
     microDetailScale: 18,
+    useMeshGeometry: false,
+    meshCurvatureWeight: 0.7,
+    meshUpMossWeight: 0.75,
+    meshBaseDirtWeight: 0.65,
   },
 };
 
