@@ -78,6 +78,8 @@ export interface TranslationDict {
     apply: string;
     cancel: string;
     resetAll: string;
+    stripRepeat: string;
+    stripRepeatDesc: string;
   };
   presets: {
     standard: { name: string; desc: string };
@@ -90,6 +92,7 @@ export interface TranslationDict {
     ceramic: { name: string; desc: string };
     fabric: { name: string; desc: string };
     leather: { name: string; desc: string };
+    rope: { name: string; desc: string };
   };
   tabs: {
     adapt: string;
@@ -97,9 +100,19 @@ export interface TranslationDict {
     smart: string;
   };
   params: {
+    orientationSection: string;
+    rotation90: string;
+    flipX: string;
+    flipY: string;
+    cylindricalUnwrap: string;
+    helicalShear: string;
     seamlessSection: string;
     seamlessEnabled: string;
     seamlessMode: string;
+    seamlessAxis: string;
+    axisXY: string;
+    axisY: string;
+    axisX: string;
     modeQuilting: string;
     modeCrossfade: string;
     modeMirror: string;
@@ -196,12 +209,15 @@ export interface TranslationDict {
     plane: string;
     cylinder: string;
     torusKnot: string;
+    rope: string;
     environment: string;
     envStudio: string;
     envDaylight: string;
     envSunset: string;
     envDramatic: string;
     uvRepeat: string;
+    uvRepeatU: string;
+    uvRepeatV: string;
     displacement: string;
     lightRotation: string;
     autoRotate: string;
@@ -234,6 +250,11 @@ export interface TranslationDict {
     blenderBoxBlend: string;
     blenderAntiTile: string;
     blenderAntiTileHint: string;
+    uvScaleU: string;
+    uvScaleV: string;
+    blenderTwist: string;
+    materialSheen: string;
+    materialSheenHint: string;
     includedMaps: string;
     actionsTitle: string;
     exporting: string;
@@ -345,6 +366,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       apply: 'Aplicar Región',
       cancel: 'Cancelar',
       resetAll: 'Restablecer Todo',
+      stripRepeat: 'Franja Tubular (Repetir lateral sin estirar)',
+      stripRepeatDesc: 'Mantiene proporción 1:1 en recortes alargados repitiendo la tira en el eje estrecho para no deformar las Normales.',
     },
     presets: {
       standard: {
@@ -387,6 +410,10 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
         name: 'Cuero Envejecido',
         desc: 'Pátina en arrugas, brillos suaves y desgaste en crestas',
       },
+      rope: {
+        name: 'Cuerda / Fibra Trenzada',
+        desc: 'AO profundo entre cabos, rugosidad mate fibrosa y micro-hebras direccionales',
+      },
     },
     tabs: {
       adapt: 'Adaptar',
@@ -394,9 +421,19 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       smart: 'Capa Inteligente',
     },
     params: {
+      orientationSection: 'Orientación y Des-curvado Tubular',
+      rotation90: 'Rotación Base (Pre-Normal)',
+      flipX: 'Voltear Horizontal (X)',
+      flipY: 'Voltear Vertical (Y)',
+      cylindricalUnwrap: 'Des-curvado Cilíndrico',
+      helicalShear: 'Empalme Helicoidal (Shear)',
       seamlessSection: 'Repetición Sin Costuras (Tileable)',
       seamlessEnabled: 'Activar Tileable',
       seamlessMode: 'Algoritmo de Unión',
+      seamlessAxis: 'Ejes Tileable',
+      axisXY: 'XY (2D)',
+      axisY: 'Solo Y',
+      axisX: 'Solo X',
       modeQuilting: 'Corte Mín. Error',
       modeCrossfade: 'Crossfade',
       modeMirror: 'Espejo 2×2',
@@ -493,12 +530,15 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       plane: 'Plano',
       cylinder: 'Cilindro',
       torusKnot: 'Nudo Toroidal',
+      rope: 'Cuerda',
       environment: 'Iluminación',
       envStudio: 'Estudio Neutro',
       envDaylight: 'Luz de Día',
       envSunset: 'Atardecer Cálido',
       envDramatic: 'Dramático',
       uvRepeat: 'Repetición UV',
+      uvRepeatU: 'U',
+      uvRepeatV: 'V',
       displacement: 'Desplazamiento',
       lightRotation: 'Rotación Luz',
       autoRotate: 'Auto-Rotar',
@@ -531,6 +571,11 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       blenderBoxBlend: 'Suavizado Box Blend',
       blenderAntiTile: 'Anti-Tiling Macro (Object Noise)',
       blenderAntiTileHint: 'Modula sutilmente Albedo y Roughness en Object Space para romper repeticiones en grandes superficies.',
+      uvScaleU: 'Repetición Radial (U)',
+      uvScaleV: 'Repetición Longitudinal (V)',
+      blenderTwist: 'Torsión Helicoidal (Twist)',
+      materialSheen: 'Brillo de Fibras / Pelusa (Sheen)',
+      materialSheenHint: 'Añade reflejo rasante tipo tela o cuerda de cáñamo en Blender y Godot.',
       includedMaps: 'Mapas a Incluir en el Paquete',
       actionsTitle: 'Selecciona un Formato de Salida',
       exporting: 'Renderizando mapas en alta resolución...',
@@ -640,6 +685,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       apply: 'Apply Region',
       cancel: 'Cancel',
       resetAll: 'Reset All',
+      stripRepeat: 'Tubular Strip (Tile narrow axis without stretching)',
+      stripRepeatDesc: 'Preserves 1:1 pixel aspect on elongated crops by tiling the strip laterally so Normals stay undistorted.',
     },
     presets: {
       standard: {
@@ -682,6 +729,10 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
         name: 'Aged Leather',
         desc: 'Crease patina, soft sheen and subtle ridge wear',
       },
+      rope: {
+        name: 'Rope & Braided Fiber',
+        desc: 'Deep strand AO, matte fiber roughness and directional micro-threads',
+      },
     },
     tabs: {
       adapt: 'Adapt',
@@ -689,9 +740,19 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       smart: 'Smart Layer',
     },
     params: {
+      orientationSection: 'Orientation & Tubular Unwrap',
+      rotation90: 'Base Rotation (Pre-Normal)',
+      flipX: 'Flip Horizontal (X)',
+      flipY: 'Flip Vertical (Y)',
+      cylindricalUnwrap: 'Cylindrical Unwrap',
+      helicalShear: 'Helical Strand Shear',
       seamlessSection: 'Seamless Tiling',
       seamlessEnabled: 'Enable Tileable',
       seamlessMode: 'Blending Mode',
+      seamlessAxis: 'Tile Axes',
+      axisXY: 'XY (2D)',
+      axisY: 'Y Only',
+      axisX: 'X Only',
       modeQuilting: 'Min-Error Cut',
       modeCrossfade: 'Crossfade',
       modeMirror: '2×2 Mirror',
@@ -788,12 +849,15 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       plane: 'Plane',
       cylinder: 'Cylinder',
       torusKnot: 'Torus Knot',
+      rope: 'Rope',
       environment: 'Environment',
       envStudio: 'Neutral Studio',
       envDaylight: 'Daylight',
       envSunset: 'Warm Sunset',
       envDramatic: 'Dramatic Rim',
       uvRepeat: 'UV Repeat',
+      uvRepeatU: 'U',
+      uvRepeatV: 'V',
       displacement: 'Displacement',
       lightRotation: 'Light Rotation',
       autoRotate: 'Auto-Rotate',
@@ -826,6 +890,11 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       blenderBoxBlend: 'Box Projection Blend',
       blenderAntiTile: 'Macro Anti-Tiling (Object Noise)',
       blenderAntiTileHint: 'Subtly varies Albedo and Roughness in Object Space to break visible repetition on large surfaces.',
+      uvScaleU: 'Radial Repeat (U)',
+      uvScaleV: 'Length Repeat (V)',
+      blenderTwist: 'Helical Twist',
+      materialSheen: 'Fiber Sheen / Fuzz',
+      materialSheenHint: 'Adds grazing-angle fiber sheen for rope, cloth, and hemp in Blender & Godot.',
       includedMaps: 'Maps Included in Bundle',
       actionsTitle: 'Choose an Output Bundle',
       exporting: 'Rendering high-resolution maps...',

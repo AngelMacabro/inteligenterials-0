@@ -205,35 +205,138 @@ export function runPreprocessStage(
     rawRgb[idx3 + 2] = sourceRgba[idx4 + 2] / 255;
   }
 
-  let tiledRgb = rawRgb;
+  // Step 1a: Pre-Normal Orientation, Cylindrical Unwrap & Helical Shear
+  const rot90 = params.rotation90 ?? 0;
+  const flipX = Boolean(params.flipX);
+  const flipY = Boolean(params.flipY);
+  const unwrap = clamp01(params.cylindricalUnwrap ?? 0);
+  const shear = params.helicalShear ?? 0;
+  const needsGeoRemap =
+    rot90 !== 0 || flipX || flipY || unwrap > 0.001 || Math.abs(shear) > 0.001;
+
+  let orientedRgb = rawRgb;
+  if (needsGeoRemap) {
+    orientedRgb = new Float32Array(count * 3);
+    const maxAngle = Math.PI * 0.44;
+    const sinMax = Math.sin(maxAngle);
+
+    for (let y = 0; y < h; y++) {
+      const v0 = (y + 0.5) / h;
+      for (let x = 0; x < w; x++) {
+        let su = (x + 0.5) / w;
+        if (unwrap > 0.001) {
+          const uProj = 0.5 + 0.5 * (Math.sin((su - 0.5) * 2 * maxAngle) / sinMax);
+          su = lerp(su, uProj, unwrap);
+        }
+        let sv = v0;
+        if (Math.abs(shear) > 0.001) {
+          sv = ((sv + su * shear) % 1 + 1) % 1;
+        }
+        if (flipX) su = 1 - su;
+        if (flipY) sv = 1 - sv;
+
+        let rx = su;
+        let ry = sv;
+        if (rot90 === 90) {
+          rx = sv;
+          ry = 1 - su;
+        } else if (rot90 === 180) {
+          rx = 1 - su;
+          ry = 1 - sv;
+        } else if (rot90 === 270) {
+          rx = 1 - sv;
+          ry = su;
+        }
+
+        const fx = Math.max(0, Math.min(w - 1, rx * w - 0.5));
+        const fy = Math.max(0, Math.min(h - 1, ry * h - 0.5));
+        const x0 = Math.floor(fx);
+        const y0 = Math.floor(fy);
+        const x1 = Math.min(w - 1, x0 + 1);
+        const y1 = Math.min(h - 1, y0 + 1);
+        const tx = fx - x0;
+        const ty = fy - y0;
+
+        const i00 = (y0 * w + x0) * 3;
+        const i10 = (y0 * w + x1) * 3;
+        const i01 = (y1 * w + x0) * 3;
+        const i11 = (y1 * w + x1) * 3;
+        const dst = (y * w + x) * 3;
+
+        for (let c = 0; c < 3; c++) {
+          const top = lerp(rawRgb[i00 + c], rawRgb[i10 + c], tx);
+          const bot = lerp(rawRgb[i01 + c], rawRgb[i11 + c], tx);
+          orientedRgb[dst + c] = lerp(top, bot, ty);
+        }
+      }
+    }
+
+    // 1D Cross-Axis Cylindrical Delighting (removes side curvature shading)
+    if (unwrap > 0.001) {
+      const colLum = new Float32Array(w);
+      let globalMean = 0;
+      for (let x = 0; x < w; x++) {
+        let sum = 0;
+        for (let y = 0; y < h; y++) {
+          const i3 = (y * w + x) * 3;
+          sum +=
+            0.2126 * orientedRgb[i3] +
+            0.7152 * orientedRgb[i3 + 1] +
+            0.0722 * orientedRgb[i3 + 2];
+        }
+        colLum[x] = sum / Math.max(1, h);
+        globalMean += colLum[x];
+      }
+      globalMean /= Math.max(1, w);
+      const str = unwrap * 0.75;
+      for (let x = 0; x < w; x++) {
+        const corr = Math.max(0.45, Math.min(2.2, globalMean / Math.max(0.08, colLum[x])));
+        const factor = lerp(1, corr, str);
+        for (let y = 0; y < h; y++) {
+          const i3 = (y * w + x) * 3;
+          orientedRgb[i3] = clamp01(orientedRgb[i3] * factor);
+          orientedRgb[i3 + 1] = clamp01(orientedRgb[i3 + 1] * factor);
+          orientedRgb[i3 + 2] = clamp01(orientedRgb[i3 + 2] * factor);
+        }
+      }
+    }
+  }
+
+  let tiledRgb = orientedRgb;
+  const sAxis = params.seamlessAxis ?? 'xy';
 
   if (params.seamlessEnabled) {
     tiledRgb = new Float32Array(count * 3);
     if (params.seamlessMode === 'mirror') {
-      // 2x2 mirrored tile resampled smoothly to w x h
+      const mirrorX = sAxis !== 'y';
+      const mirrorY = sAxis !== 'x';
       for (let y = 0; y < h; y++) {
-        const syNorm = (y / h) * 2;
-        const sy =
-          syNorm <= 1
+        const syNorm = mirrorY ? (y / h) * 2 : y / Math.max(1, h - 1);
+        const sy = !mirrorY
+          ? y
+          : syNorm <= 1
             ? Math.min(h - 1, Math.round(syNorm * (h - 1)))
             : Math.min(h - 1, Math.round((2 - syNorm) * (h - 1)));
         for (let x = 0; x < w; x++) {
-          const sxNorm = (x / w) * 2;
-          const sx =
-            sxNorm <= 1
+          const sxNorm = mirrorX ? (x / w) * 2 : x / Math.max(1, w - 1);
+          const sx = !mirrorX
+            ? x
+            : sxNorm <= 1
               ? Math.min(w - 1, Math.round(sxNorm * (w - 1)))
               : Math.min(w - 1, Math.round((2 - sxNorm) * (w - 1)));
           const srcIdx = (sy * w + sx) * 3;
           const dstIdx = (y * w + x) * 3;
-          tiledRgb[dstIdx] = rawRgb[srcIdx];
-          tiledRgb[dstIdx + 1] = rawRgb[srcIdx + 1];
-          tiledRgb[dstIdx + 2] = rawRgb[srcIdx + 2];
+          tiledRgb[dstIdx] = orientedRgb[srcIdx];
+          tiledRgb[dstIdx + 1] = orientedRgb[srcIdx + 1];
+          tiledRgb[dstIdx + 2] = orientedRgb[srcIdx + 2];
         }
       }
     } else if (params.seamlessMode === 'quilting' && w >= 16 && h >= 16) {
-      // Minimum-Error Seam Cut (Image Quilting / DP) over toroidal half-shift
-      const halfW = Math.floor(w / 2);
-      const halfH = Math.floor(h / 2);
+      // Minimum-Error Seam Cut (Image Quilting / DP) over directional toroidal half-shift
+      const tileX = sAxis !== 'y';
+      const tileY = sAxis !== 'x';
+      const halfW = tileX ? Math.floor(w / 2) : 0;
+      const halfH = tileY ? Math.floor(h / 2) : 0;
       const shiftedRgb = new Float32Array(count * 3);
       for (let y = 0; y < h; y++) {
         const sy = (y + halfH) % h;
@@ -241,9 +344,9 @@ export function runPreprocessStage(
           const sx = (x + halfW) % w;
           const dstIdx = (y * w + x) * 3;
           const srcIdx = (sy * w + sx) * 3;
-          shiftedRgb[dstIdx] = rawRgb[srcIdx];
-          shiftedRgb[dstIdx + 1] = rawRgb[srcIdx + 1];
-          shiftedRgb[dstIdx + 2] = rawRgb[srcIdx + 2];
+          shiftedRgb[dstIdx] = orientedRgb[srcIdx];
+          shiftedRgb[dstIdx + 1] = orientedRgb[srcIdx + 1];
+          shiftedRgb[dstIdx + 2] = orientedRgb[srcIdx + 2];
         }
       }
 
@@ -255,31 +358,28 @@ export function runPreprocessStage(
       const bandW = Math.min(targetBand, maxBandW);
       const bandH = Math.min(targetBand, maxBandH);
 
-      const leftCut = findMinErrorVerticalCut(rawRgb, shiftedRgb, w, h, margin, bandW);
-      const rightCut = findMinErrorVerticalCut(
-        rawRgb,
-        shiftedRgb,
-        w,
-        h,
-        w - margin - bandW,
-        bandW
-      );
-      const topCut = findMinErrorHorizontalCut(rawRgb, shiftedRgb, w, margin, bandH);
-      const bottomCut = findMinErrorHorizontalCut(
-        rawRgb,
-        shiftedRgb,
-        w,
-        h - margin - bandH,
-        bandH
-      );
+      const leftCut = tileX
+        ? findMinErrorVerticalCut(orientedRgb, shiftedRgb, w, h, margin, bandW)
+        : null;
+      const rightCut = tileX
+        ? findMinErrorVerticalCut(orientedRgb, shiftedRgb, w, h, w - margin - bandW, bandW)
+        : null;
+      const topCut = tileY
+        ? findMinErrorHorizontalCut(orientedRgb, shiftedRgb, w, margin, bandH)
+        : null;
+      const bottomCut = tileY
+        ? findMinErrorHorizontalCut(orientedRgb, shiftedRgb, w, h - margin - bandH, bandH)
+        : null;
 
       const mask = new Float32Array(count);
       for (let y = 0; y < h; y++) {
-        const lc = leftCut[y];
-        const rc = rightCut[y];
+        const lc = leftCut ? leftCut[y] : 0;
+        const rc = rightCut ? rightCut[y] : w - 1;
         const row = y * w;
         for (let x = 0; x < w; x++) {
-          mask[row + x] = x >= lc && x <= rc && y >= topCut[x] && y <= bottomCut[x] ? 1 : 0;
+          const tc = topCut ? topCut[x] : 0;
+          const bc = bottomCut ? bottomCut[x] : h - 1;
+          mask[row + x] = x >= lc && x <= rc && y >= tc && y <= bc ? 1 : 0;
         }
       }
 
@@ -287,34 +387,45 @@ export function runPreprocessStage(
       const feathered = toroidalBoxBlur(mask, w, h, featherR, 1);
 
       for (let y = 0; y < h; y++) {
-        const isEdgeY = y === 0 || y === h - 1;
+        const isEdgeY = tileY && (y === 0 || y === h - 1);
         for (let x = 0; x < w; x++) {
+          const isEdgeX = tileX && (x === 0 || x === w - 1);
           const i = y * w + x;
           const i3 = i * 3;
-          const alpha = isEdgeY || x === 0 || x === w - 1 ? 0 : feathered[i];
-          tiledRgb[i3] = lerp(shiftedRgb[i3], rawRgb[i3], alpha);
-          tiledRgb[i3 + 1] = lerp(shiftedRgb[i3 + 1], rawRgb[i3 + 1], alpha);
-          tiledRgb[i3 + 2] = lerp(shiftedRgb[i3 + 2], rawRgb[i3 + 2], alpha);
+          const alpha = isEdgeY || isEdgeX ? 0 : feathered[i];
+          tiledRgb[i3] = lerp(shiftedRgb[i3], orientedRgb[i3], alpha);
+          tiledRgb[i3 + 1] = lerp(shiftedRgb[i3 + 1], orientedRgb[i3 + 1], alpha);
+          tiledRgb[i3 + 2] = lerp(shiftedRgb[i3 + 2], orientedRgb[i3 + 2], alpha);
         }
       }
     } else {
-      // Toroidal Crossfade: offset by (w/2, h/2) and blend original inside center mask
+      // Toroidal Crossfade: directional shift & blend
+      const tileX = sAxis !== 'y';
+      const tileY = sAxis !== 'x';
       const blendWidth = Math.max(0.05, Math.min(0.48, params.seamlessBlend));
-      const halfW = Math.floor(w / 2);
-      const halfH = Math.floor(h / 2);
+      const halfW = tileX ? Math.floor(w / 2) : 0;
+      const halfH = tileY ? Math.floor(h / 2) : 0;
 
       const maskX = new Float32Array(w);
       const maskY = new Float32Array(h);
 
       for (let x = 0; x < w; x++) {
-        const u = x / Math.max(1, w - 1);
-        const distFromEdge = Math.min(u, 1 - u);
-        maskX[x] = smoothstep(0, blendWidth, distFromEdge);
+        if (!tileX) {
+          maskX[x] = 1;
+        } else {
+          const u = x / Math.max(1, w - 1);
+          const distFromEdge = Math.min(u, 1 - u);
+          maskX[x] = smoothstep(0, blendWidth, distFromEdge);
+        }
       }
       for (let y = 0; y < h; y++) {
-        const v = y / Math.max(1, h - 1);
-        const distFromEdge = Math.min(v, 1 - v);
-        maskY[y] = smoothstep(0, blendWidth, distFromEdge);
+        if (!tileY) {
+          maskY[y] = 1;
+        } else {
+          const v = y / Math.max(1, h - 1);
+          const distFromEdge = Math.min(v, 1 - v);
+          maskY[y] = smoothstep(0, blendWidth, distFromEdge);
+        }
       }
 
       for (let y = 0; y < h; y++) {
@@ -325,9 +436,9 @@ export function runPreprocessStage(
           const shiftX = (x + halfW) % w;
           const origIdx = (y * w + x) * 3;
           const shiftIdx = (shiftY * w + shiftX) * 3;
-          tiledRgb[origIdx] = lerp(rawRgb[shiftIdx], rawRgb[origIdx], wOrig);
-          tiledRgb[origIdx + 1] = lerp(rawRgb[shiftIdx + 1], rawRgb[origIdx + 1], wOrig);
-          tiledRgb[origIdx + 2] = lerp(rawRgb[shiftIdx + 2], rawRgb[origIdx + 2], wOrig);
+          tiledRgb[origIdx] = lerp(orientedRgb[shiftIdx], orientedRgb[origIdx], wOrig);
+          tiledRgb[origIdx + 1] = lerp(orientedRgb[shiftIdx + 1], orientedRgb[origIdx + 1], wOrig);
+          tiledRgb[origIdx + 2] = lerp(orientedRgb[shiftIdx + 2], orientedRgb[origIdx + 2], wOrig);
         }
       }
     }

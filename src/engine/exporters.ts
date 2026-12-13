@@ -28,6 +28,9 @@ export interface GodotTresOptions {
   hasAlpha?: boolean;
   normalScale?: number;
   uvScale?: number;
+  uvScaleU?: number;
+  uvScaleV?: number;
+  sheen?: number;
   resourceBasePath?: string;
 }
 
@@ -39,7 +42,9 @@ export function generateGodotTres(materialName: string, options: GodotTresOption
   const basePath = (options.resourceBasePath ?? './').replace(/\/?$/, '/');
   const ext = options.ext;
   const normalScale = options.normalScale ?? 1.0;
-  const uvScale = options.uvScale ?? 1.0;
+  const uvScaleU = options.uvScaleU ?? options.uvScale ?? 1.0;
+  const uvScaleV = options.uvScaleV ?? options.uvScale ?? 1.0;
+  const sheen = options.sheen ?? 0.0;
   const includeAo = options.includeAo ?? true;
 
   const resources: Array<{ id: string; file: string }> = [
@@ -114,8 +119,14 @@ export function generateGodotTres(materialName: string, options: GodotTresOption
     lines.push('heightmap_texture = ExtResource("6_height")');
   }
 
-  if (Math.abs(uvScale - 1.0) > 0.001) {
-    lines.push(`uv1_scale = Vector3(${uvScale.toFixed(2)}, ${uvScale.toFixed(2)}, 1)`);
+  if (Math.abs(uvScaleU - 1.0) > 0.001 || Math.abs(uvScaleV - 1.0) > 0.001) {
+    lines.push(`uv1_scale = Vector3(${uvScaleU.toFixed(2)}, ${uvScaleV.toFixed(2)}, 1)`);
+  }
+
+  if (sheen > 0.01) {
+    lines.push('rim_enabled = true');
+    lines.push(`rim = ${sheen.toFixed(2)}`);
+    lines.push('rim_tint = 0.35');
   }
 
   lines.push('texture_filter = 5');
@@ -134,6 +145,10 @@ export interface BlenderScriptOptions {
   realWorldScale?: number;
   boxBlend?: number;
   macroAntiTile?: boolean;
+  uvScaleU?: number;
+  uvScaleV?: number;
+  helicalTwist?: number;
+  sheen?: number;
 }
 
 /**
@@ -152,6 +167,10 @@ export function generateBlenderScript(
   const realWorldScale = Math.max(0.05, options.realWorldScale ?? 1.0);
   const boxBlend = Math.max(0, Math.min(1, options.boxBlend ?? 0.2));
   const macroAntiTile = options.macroAntiTile ?? true;
+  const uvScaleU = Math.max(0.05, options.uvScaleU ?? 1.0);
+  const uvScaleV = Math.max(0.05, options.uvScaleV ?? 1.0);
+  const helicalTwist = options.helicalTwist ?? 0.0;
+  const sheen = Math.max(0, Math.min(1, options.sheen ?? 0.0));
   const useHeightBump = projection !== 'uv';
   const defaultRelief = useHeightBump ? 0.65 : 1.0;
 
@@ -183,6 +202,10 @@ MACRO_ANTI_TILE = ${macroAntiTile ? 'True' : 'False'}
 INCLUDE_AO = ${options.includeAo ? 'True' : 'False'}
 INCLUDE_HEIGHT = ${options.includeHeight || useHeightBump ? 'True' : 'False'}
 HAS_ALPHA = ${options.hasAlpha ? 'True' : 'False'}
+UV_SCALE_U = ${uvScaleU.toFixed(3)}
+UV_SCALE_V = ${uvScaleV.toFixed(3)}
+HELICAL_TWIST = ${helicalTwist.toFixed(3)}
+MATERIAL_SHEEN = ${sheen.toFixed(3)}
 
 
 def get_texture_dir():
@@ -302,9 +325,11 @@ def get_or_create_cylindrical_group(axis="Z"):
         in_vec = ng.interface.new_socket(name="Vector", in_out="INPUT", socket_type="NodeSocketVector")
         in_rep = ng.interface.new_socket(name="Radial Repeat", in_out="INPUT", socket_type="NodeSocketFloat")
         in_rep.default_value = 1.0
-        in_rep.min_value = 1.0
+        in_rep.min_value = 0.05
         in_scale = ng.interface.new_socket(name="Axis Scale", in_out="INPUT", socket_type="NodeSocketFloat")
         in_scale.default_value = 1.0
+        in_twist = ng.interface.new_socket(name="Twist", in_out="INPUT", socket_type="NodeSocketFloat")
+        in_twist.default_value = 0.0
         ng.interface.new_socket(name="Vector", in_out="OUTPUT", socket_type="NodeSocketVector")
     except Exception:
         in_vec = ng.inputs.new("NodeSocketVector", "Vector")
@@ -312,12 +337,14 @@ def get_or_create_cylindrical_group(axis="Z"):
         in_rep.default_value = 1.0
         in_scale = ng.inputs.new("NodeSocketFloat", "Axis Scale")
         in_scale.default_value = 1.0
+        in_twist = ng.inputs.new("NodeSocketFloat", "Twist")
+        in_twist.default_value = 0.0
         ng.outputs.new("NodeSocketVector", "Vector")
 
     g_in = ng.nodes.new("NodeGroupInput")
     g_in.location = (-700, 0)
     g_out = ng.nodes.new("NodeGroupOutput")
-    g_out.location = (560, 0)
+    g_out.location = (680, 0)
 
     sep = ng.nodes.new("ShaderNodeSeparateXYZ")
     sep.location = (-480, 0)
@@ -351,19 +378,31 @@ def get_or_create_cylindrical_group(axis="Z"):
 
     mul_rep = ng.nodes.new("ShaderNodeMath")
     mul_rep.operation = "MULTIPLY"
-    mul_rep.location = (250, 140)
+    mul_rep.location = (240, 140)
     ng.links.new(add_half.outputs["Value"], mul_rep.inputs[0])
     ng.links.new(g_in.outputs["Radial Repeat"], mul_rep.inputs[1])
 
+    mul_twist = ng.nodes.new("ShaderNodeMath")
+    mul_twist.operation = "MULTIPLY"
+    mul_twist.location = (240, -10)
+    ng.links.new(long_out, mul_twist.inputs[0])
+    ng.links.new(g_in.outputs["Twist"], mul_twist.inputs[1])
+
+    add_twist = ng.nodes.new("ShaderNodeMath")
+    add_twist.operation = "ADD"
+    add_twist.location = (380, 100)
+    ng.links.new(mul_rep.outputs["Value"], add_twist.inputs[0])
+    ng.links.new(mul_twist.outputs["Value"], add_twist.inputs[1])
+
     mul_axis = ng.nodes.new("ShaderNodeMath")
     mul_axis.operation = "MULTIPLY"
-    mul_axis.location = (90, -100)
+    mul_axis.location = (90, -140)
     ng.links.new(long_out, mul_axis.inputs[0])
     ng.links.new(g_in.outputs["Axis Scale"], mul_axis.inputs[1])
 
     comb = ng.nodes.new("ShaderNodeCombineXYZ")
-    comb.location = (400, 0)
-    ng.links.new(mul_rep.outputs["Value"], comb.inputs["X"])
+    comb.location = (520, 0)
+    ng.links.new(add_twist.outputs["Value"], comb.inputs["X"])
     ng.links.new(mul_axis.outputs["Value"], comb.inputs["Y"])
     comb.inputs["Z"].default_value = 0.0
 
@@ -420,6 +459,18 @@ def build_material():
     val_rough_off.location = (-1520, -180)
     val_rough_off.parent = ctrl_frame
 
+    val_scale_u = nodes.new(type="ShaderNodeValue")
+    val_scale_u.label = "UV_Scale_U"
+    val_scale_u.outputs[0].default_value = UV_SCALE_U
+    val_scale_u.location = (-1520, -320)
+    val_scale_u.parent = ctrl_frame
+
+    val_scale_v = nodes.new(type="ShaderNodeValue")
+    val_scale_v.label = "UV_Scale_V"
+    val_scale_v.outputs[0].default_value = UV_SCALE_V
+    val_scale_v.location = (-1520, -440)
+    val_scale_v.parent = ctrl_frame
+
     safe_tile = nodes.new(type="ShaderNodeMath")
     safe_tile.operation = "MAXIMUM"
     safe_tile.location = (-1300, 260)
@@ -435,29 +486,51 @@ def build_material():
     inv_tile.inputs[0].default_value = 1.0
     links.new(safe_tile.outputs[0], inv_tile.inputs[1])
 
+    scale_u_mul = nodes.new(type="ShaderNodeMath")
+    scale_u_mul.operation = "MULTIPLY"
+    scale_u_mul.location = (-1120, -320)
+    scale_u_mul.parent = ctrl_frame
+    links.new(inv_tile.outputs[0], scale_u_mul.inputs[0])
+    links.new(val_scale_u.outputs[0], scale_u_mul.inputs[1])
+
+    scale_v_mul = nodes.new(type="ShaderNodeMath")
+    scale_v_mul.operation = "MULTIPLY"
+    scale_v_mul.location = (-1120, -440)
+    scale_v_mul.parent = ctrl_frame
+    links.new(inv_tile.outputs[0], scale_v_mul.inputs[0])
+    links.new(val_scale_v.outputs[0], scale_v_mul.inputs[1])
+
+    uv_scale_vec = nodes.new(type="ShaderNodeCombineXYZ")
+    uv_scale_vec.location = (-940, -380)
+    uv_scale_vec.parent = ctrl_frame
+    links.new(scale_u_mul.outputs[0], uv_scale_vec.inputs["X"])
+    links.new(scale_v_mul.outputs[0], uv_scale_vec.inputs["Y"])
+    links.new(inv_tile.outputs[0], uv_scale_vec.inputs["Z"])
+
     # --- Coordinate & Projection Setup ---
     tex_coord = nodes.new(type="ShaderNodeTexCoord")
-    tex_coord.location = (-920, -240)
+    tex_coord.location = (-920, -140)
 
     mapping = nodes.new(type="ShaderNodeMapping")
     mapping.location = (-540, -120)
 
     if PROJECTION_MODE == "box":
         links.new(tex_coord.outputs["Object"], mapping.inputs["Vector"])
-        links.new(inv_tile.outputs["Value"], mapping.inputs["Scale"])
+        links.new(uv_scale_vec.outputs["Vector"], mapping.inputs["Scale"])
     elif PROJECTION_MODE == "cylindrical":
         cyl_group = get_or_create_cylindrical_group(CYLINDRICAL_AXIS)
         cyl_node = nodes.new(type="ShaderNodeGroup")
         cyl_node.node_tree = cyl_group
         cyl_node.label = f"Cylindrical ({CYLINDRICAL_AXIS} = Axis)"
-        cyl_node.location = (-720, -240)
+        cyl_node.location = (-720, -140)
         links.new(tex_coord.outputs["Object"], cyl_node.inputs["Vector"])
-        cyl_node.inputs["Radial Repeat"].default_value = 1.0
-        links.new(inv_tile.outputs["Value"], cyl_node.inputs["Axis Scale"])
+        links.new(val_scale_u.outputs[0], cyl_node.inputs["Radial Repeat"])
+        links.new(scale_v_mul.outputs[0], cyl_node.inputs["Axis Scale"])
+        cyl_node.inputs["Twist"].default_value = HELICAL_TWIST
         links.new(cyl_node.outputs["Vector"], mapping.inputs["Vector"])
     else:
         links.new(tex_coord.outputs["UV"], mapping.inputs["Vector"])
-        links.new(inv_tile.outputs["Value"], mapping.inputs["Scale"])
+        links.new(uv_scale_vec.outputs["Vector"], mapping.inputs["Scale"])
 
     def add_tex_node(suffix, colorspace, loc_y):
         img = load_image(tex_dir, suffix, colorspace)
@@ -561,6 +634,16 @@ def build_material():
     links.new(rough_clamp.outputs["Value"], bsdf.inputs["Roughness"])
 
     links.new(metallic_node.outputs["Color"], bsdf.inputs["Metallic"])
+
+    if MATERIAL_SHEEN > 0.001:
+        try:
+            bsdf.inputs["Sheen Weight"].default_value = MATERIAL_SHEEN
+            bsdf.inputs["Sheen Roughness"].default_value = 0.65
+        except Exception:
+            try:
+                bsdf.inputs["Sheen"].default_value = MATERIAL_SHEEN
+            except Exception:
+                pass
 
     # --- Normal / Bump Mapping ---
     # In Object Space projections ("box" / "cylindrical"), Height -> Bump avoids UV tangent seams.
@@ -826,6 +909,9 @@ export async function exportBundle(
       includeHeight: options.includeMaps.height,
       includeAo: options.includeMaps.ao,
       hasAlpha: Boolean(maps.hasAlpha),
+      uvScaleU: options.uvScaleU,
+      uvScaleV: options.uvScaleV,
+      sheen: options.materialSheen,
     });
     zip.file(`${safeName}.tres`, tres);
   }
@@ -857,6 +943,10 @@ export async function exportBundle(
       realWorldScale: options.blenderRealWorldScale,
       boxBlend: options.blenderBoxBlend,
       macroAntiTile: options.blenderMacroAntiTile,
+      uvScaleU: options.uvScaleU,
+      uvScaleV: options.uvScaleV,
+      helicalTwist: options.blenderHelicalTwist,
+      sheen: options.materialSheen,
     });
     zip.file(`import_${safeName}_blender.py`, pyScript);
   }

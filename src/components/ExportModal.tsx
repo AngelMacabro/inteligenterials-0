@@ -48,6 +48,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [blenderRealWorldScale, setBlenderRealWorldScale] = useState<number>(1.0);
   const [blenderBoxBlend, setBlenderBoxBlend] = useState<number>(0.2);
   const [blenderMacroAntiTile, setBlenderMacroAntiTile] = useState<boolean>(true);
+  const [uvScaleU, setUvScaleU] = useState<number>(1.0);
+  const [uvScaleV, setUvScaleV] = useState<number>(1.0);
+  const [blenderHelicalTwist, setBlenderHelicalTwist] = useState<number>(0.0);
+  const [materialSheen, setMaterialSheen] = useState<number>(0.0);
   const [includeMaps, setIncludeMaps] = useState<ExportMapSelection>({
     albedo: true,
     normal: true,
@@ -83,6 +87,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         blenderRealWorldScale,
         blenderBoxBlend,
         blenderMacroAntiTile,
+        uvScaleU,
+        uvScaleV,
+        blenderHelicalTwist,
+        materialSheen,
       });
     } finally {
       setBusyBundle(null);
@@ -363,28 +371,102 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               )}
 
               {blenderProjection === 'cylindrical' && (
-                <div className="space-y-1">
-                  <span className="block text-[11px] text-slate-300">
-                    {t.exportModal.blenderAxis}
-                  </span>
-                  <div className="grid grid-cols-3 gap-1 bg-[#0a0d13] p-0.5 rounded border border-[#232a3b]">
-                    {(['Z', 'Y', 'X'] as const).map((ax) => (
-                      <button
-                        key={ax}
-                        type="button"
-                        onClick={() => setBlenderAxis(ax)}
-                        className={`py-1 rounded text-xs font-mono font-semibold cursor-pointer ${
-                          blenderAxis === ax
-                            ? 'bg-amber-500/20 text-amber-300'
-                            : 'text-slate-400 hover:text-slate-200'
-                        }`}
-                      >
-                        {ax}
-                      </button>
-                    ))}
+                <>
+                  <div className="space-y-1">
+                    <span className="block text-[11px] text-slate-300">
+                      {t.exportModal.blenderAxis}
+                    </span>
+                    <div className="grid grid-cols-3 gap-1 bg-[#0a0d13] p-0.5 rounded border border-[#232a3b]">
+                      {(['Z', 'Y', 'X'] as const).map((ax) => (
+                        <button
+                          key={ax}
+                          type="button"
+                          onClick={() => setBlenderAxis(ax)}
+                          className={`py-1 rounded text-xs font-mono font-semibold cursor-pointer ${
+                            blenderAxis === ax
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {ax}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
+
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-slate-300">{t.exportModal.blenderTwist}</span>
+                      <span className="font-mono text-amber-300 tabular-nums">
+                        {blenderHelicalTwist.toFixed(2)}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-4}
+                      max={4}
+                      step={0.1}
+                      value={blenderHelicalTwist}
+                      onChange={(e) => setBlenderHelicalTwist(parseFloat(e.target.value))}
+                      className="w-full studio-slider amber"
+                    />
+                  </div>
+                </>
               )}
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-slate-300">{t.exportModal.uvScaleU}</span>
+                  <span className="font-mono text-sky-300 tabular-nums">
+                    {uvScaleU.toFixed(1)}×
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.5}
+                  max={8}
+                  step={0.5}
+                  value={uvScaleU}
+                  onChange={(e) => setUvScaleU(parseFloat(e.target.value))}
+                  className="w-full studio-slider"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-slate-300">{t.exportModal.uvScaleV}</span>
+                  <span className="font-mono text-sky-300 tabular-nums">
+                    {uvScaleV.toFixed(1)}×
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.5}
+                  max={20}
+                  step={0.5}
+                  value={uvScaleV}
+                  onChange={(e) => setUvScaleV(parseFloat(e.target.value))}
+                  className="w-full studio-slider"
+                />
+              </div>
+
+              <div className="space-y-1 sm:col-span-2" title={t.exportModal.materialSheenHint}>
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-slate-300">{t.exportModal.materialSheen}</span>
+                  <span className="font-mono text-emerald-300 tabular-nums">
+                    {materialSheen.toFixed(2)}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={materialSheen}
+                  onChange={(e) => setMaterialSheen(parseFloat(e.target.value))}
+                  className="w-full studio-slider"
+                />
+              </div>
             </div>
 
             <div className="flex items-center justify-between gap-3 pt-1 border-t border-[#1c2231]">

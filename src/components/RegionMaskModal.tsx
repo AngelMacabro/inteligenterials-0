@@ -62,6 +62,7 @@ export const RegionMaskModal: React.FC<RegionMaskModalProps> = ({
   const [hasCustomMask, setHasCustomMask] = useState<boolean>(false);
   const [maskVersion, setMaskVersion] = useState<number>(0);
   const [outputMode, setOutputMode] = useState<MaskOutputMode>('fill');
+  const [stripRepeat, setStripRepeat] = useState<boolean>(true);
 
   const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -313,7 +314,8 @@ export const RegionMaskModal: React.FC<RegionMaskModalProps> = ({
         outputMode,
         invertMask,
         featherPx,
-        256
+        256,
+        stripRepeat
       );
       preview.width = 192;
       preview.height = 192;
@@ -333,6 +335,7 @@ export const RegionMaskModal: React.FC<RegionMaskModalProps> = ({
     outputMode,
     invertMask,
     featherPx,
+    stripRepeat,
   ]);
 
   const paintStroke = useCallback(
@@ -588,7 +591,8 @@ export const RegionMaskModal: React.FC<RegionMaskModalProps> = ({
       outputMode,
       invertMask,
       featherPx,
-      2048
+      2048,
+      stripRepeat
     );
     onApply(extracted, outputMode);
     onClose();
@@ -820,6 +824,30 @@ export const RegionMaskModal: React.FC<RegionMaskModalProps> = ({
                   <span className="truncate">{t.maskModal.resetAll}</span>
                 </button>
               </div>
+
+              <button
+                type="button"
+                onClick={() => setStripRepeat((s) => !s)}
+                className={`w-full text-left p-2 rounded-lg border transition-colors cursor-pointer ${
+                  stripRepeat
+                    ? 'bg-amber-500/15 border-amber-500/40 text-amber-200'
+                    : 'bg-[#161a24] border-[#242a3a] text-slate-300'
+                }`}
+              >
+                <div className="flex items-center justify-between text-[11px] font-semibold">
+                  <span>{t.maskModal.stripRepeat}</span>
+                  <span
+                    className={`w-3.5 h-3.5 rounded flex items-center justify-center ${
+                      stripRepeat ? 'bg-amber-500 text-slate-950' : 'bg-[#262d3f]'
+                    }`}
+                  >
+                    {stripRepeat && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                  </span>
+                </div>
+                <p className="text-[10px] text-slate-400 mt-0.5 leading-snug">
+                  {t.maskModal.stripRepeatDesc}
+                </p>
+              </button>
             </div>
 
             {/* Output Mode */}

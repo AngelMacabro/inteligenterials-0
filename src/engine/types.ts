@@ -1,11 +1,18 @@
 export type SeamlessMode = 'quilting' | 'crossfade' | 'mirror';
+export type SeamlessAxis = 'xy' | 'y' | 'x';
 export type HeightSource = 'luminance' | 'red' | 'green' | 'blue' | 'saturation';
 export type NormalFormat = 'opengl' | 'directx';
 export type MetallicMode = 'uniform' | 'luminance' | 'chroma_split';
 
 export interface PreprocessParams {
+  rotation90: 0 | 90 | 180 | 270;
+  flipX: boolean;
+  flipY: boolean;
+  cylindricalUnwrap: number;
+  helicalShear: number;
   seamlessEnabled: boolean;
   seamlessMode: SeamlessMode;
+  seamlessAxis: SeamlessAxis;
   seamlessBlend: number;
   delightStrength: number;
   delightRadius: number;
@@ -146,11 +153,12 @@ export interface MaterialPreset {
     | 'stone'
     | 'ceramic'
     | 'fabric'
-    | 'leather';
+    | 'leather'
+    | 'rope';
   params: MaterialParams;
 }
 
-export type PreviewMeshType = 'sphere' | 'box' | 'plane' | 'cylinder' | 'torusKnot';
+export type PreviewMeshType = 'sphere' | 'box' | 'plane' | 'cylinder' | 'torusKnot' | 'rope';
 export type EnvironmentPreset = 'studio' | 'daylight' | 'sunset' | 'dramatic';
 export type ViewMode = '3d' | 'split' | '2d';
 export type BlenderProjectionMode = 'box' | 'cylindrical' | 'uv';
@@ -187,4 +195,8 @@ export interface ExportOptions {
   blenderRealWorldScale: number;
   blenderBoxBlend: number;
   blenderMacroAntiTile: boolean;
+  uvScaleU: number;
+  uvScaleV: number;
+  blenderHelicalTwist: number;
+  materialSheen: number;
 }

@@ -60,7 +60,8 @@ export function extractMaskedRegionCanvas(
   mode: MaskOutputMode,
   invertMask: boolean,
   featherPx: number,
-  maxOutSize = 1024
+  maxOutSize = 1024,
+  stripRepeat = false
 ): HTMLCanvasElement {
   const srcW =
     source instanceof HTMLImageElement ? source.naturalWidth || source.width : source.width;
@@ -79,25 +80,65 @@ export function extractMaskedRegionCanvas(
 
   const cx = (rect.x + rect.w * 0.5) * srcW;
   const cy = (rect.y + rect.h * 0.5) * srcH;
-  const scaleX = outSize / cropPxW;
-  const scaleY = outSize / cropPxH;
 
-  ctx.save();
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.translate(outSize * 0.5, outSize * 0.5);
-  ctx.scale(scaleX, scaleY);
-  if (Math.abs(rotationDeg) > 0.01) {
-    ctx.rotate((rotationDeg * Math.PI) / 180);
+  // Compute tile counts along X/Y when Tubular Strip Repeat is enabled on elongated crops
+  const aspect = cropPxW / cropPxH;
+  let tilesX = 1;
+  let tilesY = 1;
+  if (stripRepeat && (aspect < 0.75 || aspect > 1.33)) {
+    if (aspect < 1) {
+      tilesX = Math.max(2, Math.min(6, Math.round(cropPxH / cropPxW)));
+    } else {
+      tilesY = Math.max(2, Math.min(6, Math.round(cropPxW / cropPxH)));
+    }
   }
-  ctx.drawImage(source, -cx, -cy, srcW, srcH);
-  ctx.restore();
+
+  const tileW = outSize / tilesX;
+  const tileH = outSize / tilesY;
+  const scaleX = tileW / cropPxW;
+  const scaleY = tileH / cropPxH;
+
+  const drawTiles = (
+    targetCtx: CanvasRenderingContext2D,
+    imgEl: HTMLImageElement | HTMLCanvasElement,
+    isMask: boolean
+  ) => {
+    for (let ty = 0; ty < tilesY; ty++) {
+      for (let tx = 0; tx < tilesX; tx++) {
+        const destX = tx * tileW;
+        const destY = ty * tileH;
+        targetCtx.save();
+        targetCtx.beginPath();
+        targetCtx.rect(destX, destY, tileW + 0.5, tileH + 0.5);
+        targetCtx.clip();
+        targetCtx.imageSmoothingEnabled = true;
+        targetCtx.imageSmoothingQuality = 'high';
+        targetCtx.translate(destX + tileW * 0.5, destY + tileH * 0.5);
+        // Mirror alternating lateral tiles in stripRepeat mode so adjacent edges meet smoothly
+        const mirrorX = tilesX > 1 && tx % 2 === 1 ? -1 : 1;
+        const mirrorY = tilesY > 1 && ty % 2 === 1 ? -1 : 1;
+        targetCtx.scale(scaleX * mirrorX, scaleY * mirrorY);
+        if (Math.abs(rotationDeg) > 0.01) {
+          targetCtx.rotate((rotationDeg * Math.PI) / 180);
+        }
+        if (isMask && !hasCustomMask) {
+          targetCtx.fillStyle = '#ffffff';
+          targetCtx.fillRect(-cropPxW * 0.5, -cropPxH * 0.5, cropPxW, cropPxH);
+        } else {
+          targetCtx.drawImage(imgEl, -cx, -cy, srcW, srcH);
+        }
+        targetCtx.restore();
+      }
+    }
+  };
+
+  drawTiles(ctx, source, false);
 
   if (!hasCustomMask && !invertMask) {
     return outCanvas;
   }
 
-  // Extract resampled mask matching exact same transform/crop
+  // Extract resampled mask matching exact same transform/crop/tiles
   const mCanvas = document.createElement('canvas');
   mCanvas.width = outSize;
   mCanvas.height = outSize;
@@ -105,15 +146,7 @@ export function extractMaskedRegionCanvas(
   if (!mCtx) return outCanvas;
 
   if (maskCanvas && hasCustomMask) {
-    mCtx.save();
-    mCtx.imageSmoothingEnabled = true;
-    mCtx.translate(outSize * 0.5, outSize * 0.5);
-    mCtx.scale(scaleX, scaleY);
-    if (Math.abs(rotationDeg) > 0.01) {
-      mCtx.rotate((rotationDeg * Math.PI) / 180);
-    }
-    mCtx.drawImage(maskCanvas, -cx, -cy, srcW, srcH);
-    mCtx.restore();
+    drawTiles(mCtx, maskCanvas, true);
   } else {
     mCtx.fillStyle = '#ffffff';
     mCtx.fillRect(0, 0, outSize, outSize);

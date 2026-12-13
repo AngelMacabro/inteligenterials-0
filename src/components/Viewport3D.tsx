@@ -33,6 +33,26 @@ function createPreviewGeometry(type: PreviewMeshType): THREE.BufferGeometry {
     case 'torusKnot':
       geo = new THREE.TorusKnotGeometry(0.62, 0.22, 180, 48);
       break;
+    case 'rope': {
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.18, -1.28, 0.08),
+        new THREE.Vector3(0.18, -0.45, -0.06),
+        new THREE.Vector3(-0.16, 0.42, -0.04),
+        new THREE.Vector3(0.18, 1.28, 0.08),
+      ]);
+      geo = new THREE.TubeGeometry(curve, 180, 0.24, 36, false);
+      const tubeUv = geo.getAttribute('uv');
+      if (tubeUv) {
+        for (let i = 0; i < tubeUv.count; i++) {
+          const u = tubeUv.getX(i);
+          const v = tubeUv.getY(i);
+          // Swap so U = circumference, V = longitudinal length
+          tubeUv.setXY(i, v, u);
+        }
+        tubeUv.needsUpdate = true;
+      }
+      break;
+    }
     case 'sphere':
     default:
       geo = new THREE.SphereGeometry(1.02, 128, 64);
@@ -152,7 +172,8 @@ function createDataTexture(
   w: number,
   h: number,
   srgb: boolean,
-  repeat: number
+  repeatU: number,
+  repeatV: number
 ): THREE.DataTexture {
   const data = new Uint8Array(buffer.length);
   data.set(buffer);
@@ -165,7 +186,7 @@ function createDataTexture(
   tex.magFilter = THREE.LinearFilter;
   tex.anisotropy = 8;
   tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  tex.repeat.set(repeat, repeat);
+  tex.repeat.set(repeatU, repeatV);
   tex.needsUpdate = true;
   return tex;
 }
@@ -173,11 +194,12 @@ function createDataTexture(
 function updateDataTexture(
   tex: THREE.DataTexture,
   buffer: Uint8ClampedArray,
-  repeat: number
+  repeatU: number,
+  repeatV: number
 ): void {
   const target = tex.image.data as Uint8Array;
   target.set(buffer);
-  tex.repeat.set(repeat, repeat);
+  tex.repeat.set(repeatU, repeatV);
   tex.needsUpdate = true;
 }
 
@@ -201,7 +223,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
 
   const [envPreset, setEnvPreset] = useState<EnvironmentPreset>('studio');
-  const [uvRepeat, setUvRepeat] = useState<number>(1);
+  const [uvRepeatU, setUvRepeatU] = useState<number>(1);
+  const [uvRepeatV, setUvRepeatV] = useState<number>(1);
   const [displacementScale, setDisplacementScale] = useState<number>(0.035);
   const [lightAngle, setLightAngle] = useState<number>(35);
   const [autoRotate, setAutoRotate] = useState<boolean>(true);
@@ -225,14 +248,17 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   const isInteractingRef = useRef(false);
   const latestMapsRef = useRef(maps);
   latestMapsRef.current = maps;
-  const uvRepeatRef = useRef(uvRepeat);
-  uvRepeatRef.current = uvRepeat;
+  const uvRepeatURef = useRef(uvRepeatU);
+  uvRepeatURef.current = uvRepeatU;
+  const uvRepeatVRef = useRef(uvRepeatV);
+  uvRepeatVRef.current = uvRepeatV;
   const normalFormatRef = useRef(normalFormat);
   normalFormatRef.current = normalFormat;
 
   const applyMapsToScene = (
     nextMaps: GeneratedMaps,
-    repeat: number,
+    repU: number,
+    repV: number,
     normFmt: NormalFormat
   ) => {
     const s = sceneRef.current;
@@ -244,12 +270,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       const nextSlots: TextureSlots = {
         width,
         height,
-        albedo: createDataTexture(nextMaps.albedo, width, height, true, repeat),
-        normal: createDataTexture(nextMaps.normal, width, height, false, repeat),
-        heightTex: createDataTexture(nextMaps.heightMap, width, height, false, repeat),
-        roughness: createDataTexture(nextMaps.roughness, width, height, false, repeat),
-        metallic: createDataTexture(nextMaps.metallic, width, height, false, repeat),
-        ao: createDataTexture(nextMaps.ao, width, height, false, repeat),
+        albedo: createDataTexture(nextMaps.albedo, width, height, true, repU, repV),
+        normal: createDataTexture(nextMaps.normal, width, height, false, repU, repV),
+        heightTex: createDataTexture(nextMaps.heightMap, width, height, false, repU, repV),
+        roughness: createDataTexture(nextMaps.roughness, width, height, false, repU, repV),
+        metallic: createDataTexture(nextMaps.metallic, width, height, false, repU, repV),
+        ao: createDataTexture(nextMaps.ao, width, height, false, repU, repV),
       };
       s.slots = nextSlots;
       s.material.map = nextSlots.albedo;
@@ -260,12 +286,12 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       s.material.aoMap = nextSlots.ao;
       s.material.needsUpdate = true;
     } else {
-      updateDataTexture(s.slots.albedo, nextMaps.albedo, repeat);
-      updateDataTexture(s.slots.normal, nextMaps.normal, repeat);
-      updateDataTexture(s.slots.heightTex, nextMaps.heightMap, repeat);
-      updateDataTexture(s.slots.roughness, nextMaps.roughness, repeat);
-      updateDataTexture(s.slots.metallic, nextMaps.metallic, repeat);
-      updateDataTexture(s.slots.ao, nextMaps.ao, repeat);
+      updateDataTexture(s.slots.albedo, nextMaps.albedo, repU, repV);
+      updateDataTexture(s.slots.normal, nextMaps.normal, repU, repV);
+      updateDataTexture(s.slots.heightTex, nextMaps.heightMap, repU, repV);
+      updateDataTexture(s.slots.roughness, nextMaps.roughness, repU, repV);
+      updateDataTexture(s.slots.metallic, nextMaps.metallic, repU, repV);
+      updateDataTexture(s.slots.ao, nextMaps.ao, repU, repV);
     }
 
     const targetAlphaTest = nextMaps.hasAlpha ? 0.5 : 0;
@@ -363,7 +389,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     if (latestMapsRef.current) {
       applyMapsToScene(
         latestMapsRef.current,
-        uvRepeatRef.current,
+        uvRepeatURef.current,
+        uvRepeatVRef.current,
         normalFormatRef.current
       );
     }
@@ -424,6 +451,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     s.mesh.geometry = createPreviewGeometry(meshType);
     s.mesh.rotation.set(meshType === 'plane' ? -0.35 : 0, 0, 0);
     oldGeo.dispose();
+    if (meshType === 'rope') {
+      setUvRepeatU(1);
+      setUvRepeatV(6);
+    }
     needsRenderRef.current = true;
   }, [meshType]);
 
@@ -459,8 +490,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   // Upload Generated Maps directly into GPU DataTextures
   useEffect(() => {
     if (!maps) return;
-    applyMapsToScene(maps, uvRepeat, normalFormat);
-  }, [maps, uvRepeat, normalFormat]);
+    applyMapsToScene(maps, uvRepeatU, uvRepeatV, normalFormat);
+  }, [maps, uvRepeatU, uvRepeatV, normalFormat]);
 
   const handleResetCamera = () => {
     const s = sceneRef.current;
@@ -477,6 +508,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     { id: 'box', label: t.viewport.box },
     { id: 'plane', label: t.viewport.plane },
     { id: 'cylinder', label: t.viewport.cylinder },
+    { id: 'rope', label: t.viewport.rope },
     { id: 'torusKnot', label: t.viewport.torusKnot },
   ];
 
@@ -534,15 +566,35 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
         <div className="pointer-events-auto flex flex-wrap items-center gap-3 bg-[#121620]/85 backdrop-blur-md border border-[#272e40] rounded-lg px-3 py-1.5 shadow-lg text-xs">
           <div className="flex items-center gap-1.5">
-            <span className="text-[11px] text-slate-400">{t.viewport.uvRepeat}:</span>
+            <span className="text-[11px] text-slate-400">{t.viewport.uvRepeatU}:</span>
             {([1, 2, 3, 4] as const).map((rep) => (
               <button
-                key={rep}
+                key={`u-${rep}`}
                 type="button"
-                onClick={() => setUvRepeat(rep)}
+                onClick={() => setUvRepeatU(rep)}
                 className={`px-1.5 py-0.5 rounded text-[11px] font-mono cursor-pointer ${
-                  uvRepeat === rep
+                  uvRepeatU === rep
                     ? 'bg-sky-500/25 text-sky-300'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {rep}×
+              </button>
+            ))}
+          </div>
+
+          <div className="h-3.5 w-px bg-[#272e40]" />
+
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] text-slate-400">{t.viewport.uvRepeatV}:</span>
+            {([1, 2, 4, 6, 12] as const).map((rep) => (
+              <button
+                key={`v-${rep}`}
+                type="button"
+                onClick={() => setUvRepeatV(rep)}
+                className={`px-1.5 py-0.5 rounded text-[11px] font-mono cursor-pointer ${
+                  uvRepeatV === rep
+                    ? 'bg-amber-500/25 text-amber-300'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >

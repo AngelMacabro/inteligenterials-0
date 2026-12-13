@@ -521,6 +521,72 @@ describe('Smart PBR Processing Engine', () => {
     expect(maps.albedo[cornerIdx + 3]).toBe(0);
     expect(maps.albedo[(16 * w + 16) * 4 + 3]).toBe(255);
   });
+
+  it('pre-normal rotation90, helicalShear, cylindricalUnwrap, and 1D seamlessAxis work accurately', () => {
+    const w = 32;
+    const h = 32;
+    // Horizontal ramp (left=dark, right=bright)
+    const hRamp = makeGradientRgba(w, h);
+
+    // 1. Rotation 90° turns horizontal ramp into vertical ramp
+    const rot = runPreprocessStage(hRamp, w, h, {
+      ...DEFAULT_PARAMS.preprocess,
+      seamlessEnabled: false,
+      delightStrength: 0,
+      rotation90: 90,
+    });
+    // Left vs right along middle row should now be nearly equal, while top vs bottom differ
+    expect(Math.abs(rot.lum[16 * w + 2] - rot.lum[16 * w + (w - 3)])).toBeLessThan(0.05);
+    expect(Math.abs(rot.lum[2 * w + 16] - rot.lum[(h - 3) * w + 16])).toBeGreaterThan(0.6);
+
+    // 2. Cylindrical Unwrap flattens bright-center / dark-edge shading
+    const cylPhoto = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const u = (x + 0.5) / w;
+        const shading = Math.round(70 + 160 * Math.sin(u * Math.PI));
+        const i4 = (y * w + x) * 4;
+        cylPhoto[i4] = shading;
+        cylPhoto[i4 + 1] = shading;
+        cylPhoto[i4 + 2] = shading;
+        cylPhoto[i4 + 3] = 255;
+      }
+    }
+    const unwrapped = runPreprocessStage(cylPhoto, w, h, {
+      ...DEFAULT_PARAMS.preprocess,
+      seamlessEnabled: false,
+      delightStrength: 0,
+      cylindricalUnwrap: 1.0,
+    });
+    const diffBefore = (230 - 70) / 255;
+    const diffAfter = Math.abs(unwrapped.lum[16 * w + 16] - unwrapped.lum[16 * w + 1]);
+    expect(diffAfter).toBeLessThan(diffBefore * 0.35);
+
+    // 3. 1D seamlessAxis='y' blends vertical seam while preserving horizontal gradient
+    const vRamp = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i4 = (y * w + x) * 4;
+        const vx = Math.round((x / (w - 1)) * 200 + 20);
+        const vy = Math.round((y / (h - 1)) * 170 + 40);
+        const v = Math.round((vx + vy) * 0.5);
+        vRamp[i4] = v;
+        vRamp[i4 + 1] = v;
+        vRamp[i4 + 2] = v;
+        vRamp[i4 + 3] = 255;
+      }
+    }
+    const yTiled = runPreprocessStage(vRamp, w, h, {
+      ...DEFAULT_PARAMS.preprocess,
+      seamlessEnabled: true,
+      seamlessMode: 'crossfade',
+      seamlessAxis: 'y',
+      seamlessBlend: 0.25,
+      delightStrength: 0,
+    });
+    expect(Math.abs(yTiled.lum[16] - yTiled.lum[(h - 1) * w + 16])).toBeLessThan(0.05);
+    expect(Math.abs(yTiled.lum[16 * w + 0] - yTiled.lum[16 * w + (w - 1)])).toBeGreaterThan(0.25);
+  });
 });
 
 describe('Exporters & Preset Serialization', () => {
@@ -625,6 +691,36 @@ describe('Exporters & Preset Serialization', () => {
     });
     expect(alphaPy).toContain('HAS_ALPHA = True');
     expect(alphaPy).toContain('links.new(albedo_node.outputs["Alpha"], bsdf.inputs["Alpha"])');
+
+    const ropeTres = generateGodotTres('Hemp Rope', {
+      ext: 'png',
+      useOrm: true,
+      includeHeight: true,
+      uvScaleU: 2.0,
+      uvScaleV: 8.0,
+      sheen: 0.4,
+    });
+    expect(ropeTres).toContain('uv1_scale = Vector3(2.00, 8.00, 1)');
+    expect(ropeTres).toContain('rim_enabled = true');
+    expect(ropeTres).toContain('rim = 0.40');
+
+    const ropePy = generateBlenderScript('Hemp Rope', {
+      ext: 'png',
+      includeHeight: true,
+      includeAo: true,
+      projection: 'cylindrical',
+      axis: 'Z',
+      uvScaleU: 2.0,
+      uvScaleV: 8.0,
+      helicalTwist: 1.5,
+      sheen: 0.4,
+    });
+    expect(ropePy).toContain('UV_SCALE_U = 2.000');
+    expect(ropePy).toContain('UV_SCALE_V = 8.000');
+    expect(ropePy).toContain('HELICAL_TWIST = 1.500');
+    expect(ropePy).toContain('MATERIAL_SHEEN = 0.400');
+    expect(ropePy).toContain('Sheen Weight');
+    expect(ropePy).toContain('Twist');
   });
 
   it('round-trips preset JSON serialization cleanly', () => {

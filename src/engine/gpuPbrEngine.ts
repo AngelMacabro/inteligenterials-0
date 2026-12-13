@@ -117,28 +117,49 @@ const FRAG_SEAMLESS_LUM = `#version 300 es
 ${FRAG_COMMON}
 in vec2 vUv;
 uniform sampler2D uSource;
-uniform int uMode; // 0 = none/quilted, 1 = crossfade, 2 = mirror
+uniform int uMode; // 0 = none/pre-processed, 1 = crossfade, 2 = mirror
+uniform int uAxis; // 0 = xy, 1 = y, 2 = x
+uniform int uRot90; // 0, 90, 180, 270
+uniform int uFlipX;
+uniform int uFlipY;
+uniform float uHelicalShear;
 uniform float uBlend;
 out vec4 outColor;
+
+vec2 mapOrientedUv(vec2 uv) {
+  float su = uv.x;
+  float sv = fract(uv.y + su * uHelicalShear);
+  if (uFlipX == 1) su = 1.0 - su;
+  if (uFlipY == 1) sv = 1.0 - sv;
+  if (uRot90 == 90) return vec2(sv, 1.0 - su);
+  if (uRot90 == 180) return vec2(1.0 - su, 1.0 - sv);
+  if (uRot90 == 270) return vec2(1.0 - sv, su);
+  return vec2(su, sv);
+}
 
 void main() {
   vec3 rgb;
   if (uMode == 2) {
     vec2 m = vUv * 2.0;
+    bool tx = (uAxis != 1);
+    bool ty = (uAxis != 2);
     vec2 suv = vec2(
-      m.x <= 1.0 ? m.x : 2.0 - m.x,
-      m.y <= 1.0 ? m.y : 2.0 - m.y
+      tx ? (m.x <= 1.0 ? m.x : 2.0 - m.x) : vUv.x,
+      ty ? (m.y <= 1.0 ? m.y : 2.0 - m.y) : vUv.y
     );
-    rgb = texture(uSource, clamp(suv, 0.0, 1.0)).rgb;
+    rgb = texture(uSource, mapOrientedUv(clamp(suv, 0.0, 1.0))).rgb;
   } else if (uMode == 1) {
-    vec3 orig = texture(uSource, vUv).rgb;
-    vec3 shifted = texture(uSource, fract(vUv + 0.5)).rgb;
+    bool tx = (uAxis != 1);
+    bool ty = (uAxis != 2);
+    vec2 shift = vec2(tx ? 0.5 : 0.0, ty ? 0.5 : 0.0);
+    vec3 orig = texture(uSource, mapOrientedUv(vUv)).rgb;
+    vec3 shifted = texture(uSource, mapOrientedUv(fract(vUv + shift))).rgb;
     float bw = clamp(uBlend, 0.05, 0.48);
-    float mx = smoothstep(0.0, bw, min(vUv.x, 1.0 - vUv.x));
-    float my = smoothstep(0.0, bw, min(vUv.y, 1.0 - vUv.y));
+    float mx = tx ? smoothstep(0.0, bw, min(vUv.x, 1.0 - vUv.x)) : 1.0;
+    float my = ty ? smoothstep(0.0, bw, min(vUv.y, 1.0 - vUv.y)) : 1.0;
     rgb = mix(shifted, orig, mx * my);
   } else {
-    rgb = texture(uSource, vUv).rgb;
+    rgb = texture(uSource, mapOrientedUv(vUv)).rgb;
   }
   float lum = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
   outColor = vec4(rgb, lum);
@@ -817,11 +838,13 @@ export class GpuPbrEngine {
     const size = width;
     this.ensureFbos(size);
 
-    // Handle Minimum-Error Quilting (cached CPU DP pass, then all downstream stages run on GPU)
-    const useQuilting =
-      params.preprocess.seamlessEnabled && params.preprocess.seamlessMode === 'quilting';
-    const desiredUploadKey = useQuilting
-      ? `${width}x${height}_${params.preprocess.seamlessBlend.toFixed(3)}`
+    // Handle CPU-preprocessed geometric passes (Quilting or Cylindrical Unwrap)
+    const pPre = params.preprocess;
+    const useQuilting = pPre.seamlessEnabled && pPre.seamlessMode === 'quilting';
+    const useUnwrap = (pPre.cylindricalUnwrap ?? 0) > 0.001;
+    const useCpuPre = useQuilting || useUnwrap;
+    const desiredUploadKey = useCpuPre
+      ? `${width}x${height}_${pPre.rotation90}_${pPre.flipX}_${pPre.flipY}_${pPre.cylindricalUnwrap.toFixed(3)}_${pPre.helicalShear.toFixed(3)}_${pPre.seamlessEnabled}_${pPre.seamlessMode}_${pPre.seamlessAxis}_${pPre.seamlessBlend.toFixed(3)}`
       : 'raw';
     const needsSourceUpload =
       this.uploadedSourceRef !== sourceRgba ||
@@ -830,10 +853,10 @@ export class GpuPbrEngine {
       this.uploadedQuiltKey !== desiredUploadKey;
 
     let uploadRgba = sourceRgba;
-    if (useQuilting) {
+    if (useCpuPre) {
       if (needsSourceUpload || !this.cachedQuiltedRgba) {
         const preQ = runPreprocessStage(sourceRgba, width, height, {
-          ...params.preprocess,
+          ...pPre,
           delightStrength: 0,
           hue: 0,
           saturation: 0,
@@ -920,15 +943,21 @@ export class GpuPbrEngine {
     }
     meanLum /= Math.max(1, sampleCount);
 
-    // Pass 0: Seamless + Lum
+    // Pass 0: Orientation + Helical Shear + Seamless + Lum
     gl.useProgram(this.progSeamless);
     this.bindTex(0, this.sourceTex, gl.getUniformLocation(this.progSeamless, 'uSource'));
     let sMode = 0;
-    if (params.preprocess.seamlessEnabled && !useQuilting) {
-      sMode = params.preprocess.seamlessMode === 'mirror' ? 2 : 1;
+    if (pPre.seamlessEnabled && !useCpuPre) {
+      sMode = pPre.seamlessMode === 'mirror' ? 2 : 1;
     }
+    const axisMap = { xy: 0, y: 1, x: 2 };
     gl.uniform1i(gl.getUniformLocation(this.progSeamless, 'uMode'), sMode);
-    gl.uniform1f(gl.getUniformLocation(this.progSeamless, 'uBlend'), params.preprocess.seamlessBlend);
+    gl.uniform1i(gl.getUniformLocation(this.progSeamless, 'uAxis'), axisMap[pPre.seamlessAxis ?? 'xy']);
+    gl.uniform1i(gl.getUniformLocation(this.progSeamless, 'uRot90'), useCpuPre ? 0 : pPre.rotation90 ?? 0);
+    gl.uniform1i(gl.getUniformLocation(this.progSeamless, 'uFlipX'), !useCpuPre && pPre.flipX ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.progSeamless, 'uFlipY'), !useCpuPre && pPre.flipY ? 1 : 0);
+    gl.uniform1f(gl.getUniformLocation(this.progSeamless, 'uHelicalShear'), useCpuPre ? 0 : pPre.helicalShear ?? 0);
+    gl.uniform1f(gl.getUniformLocation(this.progSeamless, 'uBlend'), pPre.seamlessBlend);
     this.drawQuad(this.fboTiled, size);
 
     // Pass 1a: Delight blur

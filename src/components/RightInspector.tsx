@@ -14,6 +14,7 @@ import type {
   MaterialParams,
   MetallicMode,
   NormalFormat,
+  SeamlessAxis,
   SeamlessMode,
 } from '../engine/types';
 
@@ -228,6 +229,60 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
       <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
         {tab === 'adapt' && (
           <>
+            <SectionCard title={t.params.orientationSection} defaultOpen={false}>
+              <div className="space-y-1">
+                <span className="text-xs text-slate-300 font-medium block">
+                  {t.params.rotation90}
+                </span>
+                <div className="grid grid-cols-4 gap-1 bg-[#0e1118] p-0.5 rounded border border-[#242a3a]">
+                  {([0, 90, 180, 270] as const).map((deg) => (
+                    <button
+                      key={deg}
+                      type="button"
+                      onClick={() => updatePre('rotation90', deg)}
+                      className={`py-1 rounded text-[10px] font-mono font-medium transition-colors cursor-pointer ${
+                        params.preprocess.rotation90 === deg
+                          ? 'bg-[#22293a] text-sky-300'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {deg}°
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <ToggleRow
+                label={t.params.flipX}
+                checked={params.preprocess.flipX}
+                onChange={(v) => updatePre('flipX', v)}
+              />
+              <ToggleRow
+                label={t.params.flipY}
+                checked={params.preprocess.flipY}
+                onChange={(v) => updatePre('flipY', v)}
+              />
+              <SliderControl
+                label={t.params.cylindricalUnwrap}
+                value={params.preprocess.cylindricalUnwrap}
+                defaultValue={DEFAULT_PARAMS.preprocess.cylindricalUnwrap}
+                min={0}
+                max={1}
+                step={0.02}
+                resetHint={t.params.resetHint}
+                onChange={(v) => updatePre('cylindricalUnwrap', v)}
+              />
+              <SliderControl
+                label={t.params.helicalShear}
+                value={params.preprocess.helicalShear}
+                defaultValue={DEFAULT_PARAMS.preprocess.helicalShear}
+                min={-1}
+                max={1}
+                step={0.02}
+                resetHint={t.params.resetHint}
+                onChange={(v) => updatePre('helicalShear', v)}
+              />
+            </SectionCard>
+
             <SectionCard title={t.params.seamlessSection}>
               <ToggleRow
                 label={t.params.seamlessEnabled}
@@ -277,6 +332,33 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       onChange={(v) => updatePre('seamlessBlend', v)}
                     />
                   )}
+                  <div className="space-y-1">
+                    <span className="text-xs text-slate-300 font-medium block">
+                      {t.params.seamlessAxis}
+                    </span>
+                    <div className="grid grid-cols-3 gap-1 bg-[#0e1118] p-0.5 rounded border border-[#242a3a]">
+                      {(
+                        [
+                          { id: 'xy', label: t.params.axisXY },
+                          { id: 'y', label: t.params.axisY },
+                          { id: 'x', label: t.params.axisX },
+                        ] as Array<{ id: SeamlessAxis; label: string }>
+                      ).map((ax) => (
+                        <button
+                          key={ax.id}
+                          type="button"
+                          onClick={() => updatePre('seamlessAxis', ax.id)}
+                          className={`py-1 px-1 rounded text-[10px] font-medium transition-colors cursor-pointer ${
+                            params.preprocess.seamlessAxis === ax.id
+                              ? 'bg-[#22293a] text-sky-300'
+                              : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {ax.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </>
               )}
             </SectionCard>
