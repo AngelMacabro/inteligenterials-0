@@ -31,6 +31,7 @@ export interface PreprocessStageResult {
 
 export interface GeometryStageResult {
   heightField: Float32Array;
+  height16: Uint16Array;
   normalX: Float32Array;
   normalY: Float32Array;
   normalZ: Float32Array;
@@ -779,8 +780,14 @@ export function runGeometryStage(
     curvatureField[i] = clamp01(0.5 + diff);
   }
 
+  const height16 = new Uint16Array(count);
+  for (let i = 0; i < count; i++) {
+    height16[i] = Math.round(clamp01(heightField[i]) * 65535);
+  }
+
   return {
     heightField,
+    height16,
     normalX,
     normalY,
     normalZ,
@@ -807,7 +814,7 @@ export function runSurfaceStage(
   const h = pre.height;
   const count = w * h;
 
-  const { roughness: rP, metallic: mP, smart: sP, ao: aoP } = params;
+  const { roughness: rP, metallic: mP, emissive: eP, smart: sP, ao: aoP } = params;
 
   const localVarBlur = toroidalBoxBlur(
     geo.heightField,
@@ -840,11 +847,14 @@ export function runSurfaceStage(
   const [wearR, wearG, wearB] = hexToRgb01(sP.edgeWearColor);
   const [dirtR, dirtG, dirtB] = hexToRgb01(sP.cavityDirtColor);
   const [mossR, mossG, mossB] = hexToRgb01(sP.mossColor);
+  const [eTargetR, eTargetG, eTargetB] = hexToRgb01(eP.targetColor);
+  const [eTintR, eTintG, eTintB] = hexToRgb01(eP.tintColor);
 
   const albedo = new Uint8ClampedArray(count * 4);
   const roughness = new Uint8ClampedArray(count * 4);
   const metallic = new Uint8ClampedArray(count * 4);
   const orm = new Uint8ClampedArray(count * 4);
+  const emissive = new Uint8ClampedArray(count * 4);
   const normalOut =
     sP.wetnessAmount > 0.001 ? new Uint8ClampedArray(geo.normalRgba) : geo.normalRgba;
 
@@ -1026,6 +1036,36 @@ export function runSurfaceStage(
     orm[i4 + 1] = rByte;
     orm[i4 + 2] = mByte;
     orm[i4 + 3] = 255;
+
+    // Smart Emissive extraction
+    if (eP.enabled) {
+      let eMask = 0;
+      if (eP.mode === 'color_key') {
+        const dr = pre.rgb[i3] - eTargetR;
+        const dg = pre.rgb[i3 + 1] - eTargetG;
+        const db = pre.rgb[i3 + 2] - eTargetB;
+        const dist = Math.sqrt(dr * dr + dg * dg + db * db) / 1.7320508;
+        const edge0 = Math.max(0, eP.colorTolerance - eP.softness);
+        const edge1 = Math.max(edge0 + 1e-4, eP.colorTolerance + eP.softness);
+        eMask = 1 - smoothstep(edge0, edge1, dist);
+      } else {
+        const edge0 = eP.threshold - eP.softness;
+        const edge1 = Math.max(edge0 + 1e-4, eP.threshold + eP.softness);
+        eMask = smoothstep(edge0, edge1, pre.lum[i]);
+      }
+      const baseER = eP.useSourceColor ? pre.rgb[i3] : eTintR;
+      const baseEG = eP.useSourceColor ? pre.rgb[i3 + 1] : eTintG;
+      const baseEB = eP.useSourceColor ? pre.rgb[i3 + 2] : eTintB;
+      emissive[i4] = Math.round(clamp01(baseER * eMask) * 255);
+      emissive[i4 + 1] = Math.round(clamp01(baseEG * eMask) * 255);
+      emissive[i4 + 2] = Math.round(clamp01(baseEB * eMask) * 255);
+      emissive[i4 + 3] = 255;
+    } else {
+      emissive[i4] = 0;
+      emissive[i4 + 1] = 0;
+      emissive[i4 + 2] = 0;
+      emissive[i4 + 3] = 255;
+    }
   }
 
   return {
@@ -1034,12 +1074,15 @@ export function runSurfaceStage(
     albedo,
     normal: normalOut,
     heightMap: geo.heightRgba,
+    height16: geo.height16,
     roughness,
     metallic,
     ao: geo.aoRgba,
     curvature: geo.curvatureRgba,
     orm,
+    emissive,
     hasAlpha,
+    hasEmissive: eP.enabled,
   };
 }
 

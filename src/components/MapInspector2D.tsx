@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Download, Grid2x2, Crosshair } from 'lucide-react';
 import { useI18n } from '../i18n/LanguageContext';
 import { rgbaToBlob, triggerDownload } from '../engine/exporters';
+import { encodeGray16PngBlob } from '../engine/png16';
 import type { GeneratedMaps, MapChannel } from '../engine/types';
 
 interface MapInspector2DProps {
@@ -34,6 +35,8 @@ export function getBufferForChannel(
       return maps.curvature;
     case 'orm':
       return maps.orm;
+    case 'emissive':
+      return maps.emissive;
   }
 }
 
@@ -96,8 +99,10 @@ export const MapInspector2D: React.FC<MapInspector2DProps> = ({
 
   const handleDownload = async () => {
     if (!maps) return;
-    const buffer = getBufferForChannel(maps, selectedMap);
-    const blob = await rgbaToBlob(buffer, maps.width, maps.height, 'png');
+    const blob =
+      selectedMap === 'height' && maps.height16
+        ? await encodeGray16PngBlob(maps.height16, maps.width, maps.height)
+        : await rgbaToBlob(getBufferForChannel(maps, selectedMap), maps.width, maps.height, 'png');
     const clean = materialName.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '_') || 'material';
     triggerDownload(blob, `${clean}_${selectedMap}.png`);
   };
@@ -111,6 +116,7 @@ export const MapInspector2D: React.FC<MapInspector2DProps> = ({
     { id: 'ao', label: t.maps.ao },
     { id: 'curvature', label: t.maps.curvature },
     { id: 'orm', label: 'ORM' },
+    { id: 'emissive', label: t.maps.emissive },
     { id: 'source', label: t.maps.source },
   ];
 

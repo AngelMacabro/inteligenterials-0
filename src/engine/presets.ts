@@ -60,6 +60,17 @@ export const DEFAULT_PARAMS: MaterialParams = {
     invert: false,
     rustDesaturation: 0.5,
   },
+  emissive: {
+    enabled: false,
+    mode: 'luminance',
+    threshold: 0.72,
+    softness: 0.12,
+    targetColor: '#ff6a00',
+    colorTolerance: 0.28,
+    useSourceColor: true,
+    tintColor: '#ff8c2b',
+    intensity: 1.8,
+  },
   smart: {
     edgeWearAmount: 0,
     edgeWearColor: '#d4d8df',
@@ -94,6 +105,7 @@ function mergeParams(
     ao: Partial<MaterialParams['ao']>;
     roughness: Partial<MaterialParams['roughness']>;
     metallic: Partial<MaterialParams['metallic']>;
+    emissive: Partial<MaterialParams['emissive']>;
     smart: Partial<MaterialParams['smart']>;
   }>
 ): MaterialParams {
@@ -104,6 +116,7 @@ function mergeParams(
     ao: { ...DEFAULT_PARAMS.ao, ...overrides.ao },
     roughness: { ...DEFAULT_PARAMS.roughness, ...overrides.roughness },
     metallic: { ...DEFAULT_PARAMS.metallic, ...overrides.metallic },
+    emissive: { ...DEFAULT_PARAMS.emissive, ...overrides.emissive },
     smart: { ...DEFAULT_PARAMS.smart, ...overrides.smart },
   };
 }
@@ -379,10 +392,15 @@ export function loadCustomPresets(): MaterialPreset[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item): item is MaterialPreset =>
-        Boolean(item && typeof item.id === 'string' && typeof item.name === 'string' && item.params)
-    );
+    return parsed
+      .filter(
+        (item): item is MaterialPreset =>
+          Boolean(item && typeof item.id === 'string' && typeof item.name === 'string' && item.params)
+      )
+      .map((item) => ({
+        ...item,
+        params: mergeParams(item.params),
+      }));
   } catch {
     return [];
   }

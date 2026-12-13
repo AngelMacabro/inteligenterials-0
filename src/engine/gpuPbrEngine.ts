@@ -286,7 +286,10 @@ void main() {
   }
 
   float shaped = clamp((balanced - 0.5) * uHeightContrast + 0.5 + uHeightBrightness, 0.0, 1.0);
-  outColor = vec4(shaped, shaped, shaped, 1.0);
+  float q = floor(shaped * 65535.0 + 0.5);
+  float hi = floor(q / 256.0);
+  float lo = q - hi * 256.0;
+  outColor = vec4(shaped, hi / 255.0, lo / 255.0, 1.0);
 }
 `;
 
@@ -454,9 +457,19 @@ uniform float uMicroStrength;
 uniform float uMicroScale;
 uniform float uAoAlbedoBake;
 
+uniform int uEmissiveEnabled;
+uniform int uEmissiveMode; // 0=luminance, 1=color_key
+uniform float uEmissiveThresh;
+uniform float uEmissiveSoft;
+uniform vec3 uEmissiveTarget;
+uniform float uEmissiveTol;
+uniform int uEmissiveUseSource;
+uniform vec3 uEmissiveTint;
+
 layout(location = 0) out vec4 outAlbedo;
 layout(location = 1) out vec4 outNormal;
 layout(location = 2) out vec4 outOrm;
+layout(location = 3) out vec4 outEmissive;
 
 void main() {
   vec4 pre = texture(uPreTex, vUv);
@@ -572,6 +585,24 @@ void main() {
   outAlbedo = vec4(clamp(alb, 0.0, 1.0), 1.0);
   outNormal = vec4(clamp(normalRgb, 0.0, 1.0), 1.0);
   outOrm = vec4(clamp(aoVal, 0.0, 1.0), clamp(rough, 0.0, 1.0), clamp(metal, 0.0, 1.0), 1.0);
+
+  if (uEmissiveEnabled == 1) {
+    float eMask = 0.0;
+    if (uEmissiveMode == 1) {
+      float dist = length(pre.rgb - uEmissiveTarget) / 1.7320508;
+      float e0 = max(0.0, uEmissiveTol - uEmissiveSoft);
+      float e1 = max(e0 + 1e-4, uEmissiveTol + uEmissiveSoft);
+      eMask = 1.0 - smoothstep(e0, e1, dist);
+    } else {
+      float e0 = uEmissiveThresh - uEmissiveSoft;
+      float e1 = max(e0 + 1e-4, uEmissiveThresh + uEmissiveSoft);
+      eMask = smoothstep(e0, e1, lum);
+    }
+    vec3 baseE = uEmissiveUseSource == 1 ? pre.rgb : uEmissiveTint;
+    outEmissive = vec4(clamp(baseE * eMask, 0.0, 1.0), 1.0);
+  } else {
+    outEmissive = vec4(0.0, 0.0, 0.0, 1.0);
+  }
 }
 `;
 
@@ -624,7 +655,7 @@ export class GpuPbrEngine {
       if (!gl) return false;
       const maxDraw = gl.getParameter(gl.MAX_DRAW_BUFFERS) as number;
       gl.getExtension('WEBGL_lose_context')?.loseContext();
-      return typeof maxDraw === 'number' && maxDraw >= 3;
+      return typeof maxDraw === 'number' && maxDraw >= 4;
     } catch {
       return false;
     }
@@ -773,7 +804,7 @@ export class GpuPbrEngine {
     this.fboCurv = this.createFbo(size, size, 1);
     this.fboHeightShaped = this.createFbo(size, size, 1);
     this.fboGeo = this.createFbo(size, size, 2);
-    this.fboSurface = this.createFbo(size, size, 3);
+    this.fboSurface = this.createFbo(size, size, 4);
   }
 
   private bindTex(unit: number, tex: WebGLTexture, uniformLoc: WebGLUniformLocation | null): void {
@@ -1086,14 +1117,28 @@ export class GpuPbrEngine {
     gl.uniform1f(gl.getUniformLocation(this.progSurface, 'uMicroScale'), params.smart.microDetailScale);
     gl.uniform1f(gl.getUniformLocation(this.progSurface, 'uAoAlbedoBake'), params.ao.albedoBake);
 
+    const eP = params.emissive;
+    const [etr, etg, etb] = hexToRgb01(eP.targetColor);
+    const [eTintR, eTintG, eTintB] = hexToRgb01(eP.tintColor);
+    gl.uniform1i(gl.getUniformLocation(this.progSurface, 'uEmissiveEnabled'), eP.enabled ? 1 : 0);
+    gl.uniform1i(gl.getUniformLocation(this.progSurface, 'uEmissiveMode'), eP.mode === 'color_key' ? 1 : 0);
+    gl.uniform1f(gl.getUniformLocation(this.progSurface, 'uEmissiveThresh'), eP.threshold);
+    gl.uniform1f(gl.getUniformLocation(this.progSurface, 'uEmissiveSoft'), eP.softness);
+    gl.uniform3f(gl.getUniformLocation(this.progSurface, 'uEmissiveTarget'), etr, etg, etb);
+    gl.uniform1f(gl.getUniformLocation(this.progSurface, 'uEmissiveTol'), eP.colorTolerance);
+    gl.uniform1i(gl.getUniformLocation(this.progSurface, 'uEmissiveUseSource'), eP.useSourceColor ? 1 : 0);
+    gl.uniform3f(gl.getUniformLocation(this.progSurface, 'uEmissiveTint'), eTintR, eTintG, eTintB);
+
     this.drawQuad(this.fboSurface, size);
 
-    // Readback 4 RGBA8 targets & unpack grayscale maps
+    // Readback RGBA8 targets + 16-bit packed height & unpack grayscale maps
     const byteCount = size * size * 4;
     const albedo = new Uint8ClampedArray(byteCount);
     const normal = new Uint8ClampedArray(byteCount);
     const orm = new Uint8ClampedArray(byteCount);
+    const emissive = new Uint8ClampedArray(byteCount);
     const geoRaw = new Uint8ClampedArray(byteCount);
+    const heightRaw = new Uint8ClampedArray(byteCount);
 
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.fboSurface.fbo);
     gl.readBuffer(gl.COLOR_ATTACHMENT0);
@@ -1102,13 +1147,20 @@ export class GpuPbrEngine {
     gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, normal);
     gl.readBuffer(gl.COLOR_ATTACHMENT2);
     gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, orm);
+    gl.readBuffer(gl.COLOR_ATTACHMENT3);
+    gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, emissive);
 
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.fboGeo.fbo);
     gl.readBuffer(gl.COLOR_ATTACHMENT0);
     gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, geoRaw);
+
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.fboHeightShaped.fbo);
+    gl.readBuffer(gl.COLOR_ATTACHMENT0);
+    gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, heightRaw);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 
     const heightMap = new Uint8ClampedArray(byteCount);
+    const height16 = new Uint16Array(size * size);
     const ao = new Uint8ClampedArray(byteCount);
     const curvature = new Uint8ClampedArray(byteCount);
     const roughness = new Uint8ClampedArray(byteCount);
@@ -1126,6 +1178,7 @@ export class GpuPbrEngine {
       }
 
       const hB = geoRaw[i4];
+      height16[i] = (heightRaw[i4 + 1] << 8) | heightRaw[i4 + 2];
       const aoB = orm[i4];
       const rB = orm[i4 + 1];
       const mB = orm[i4 + 2];
@@ -1164,12 +1217,15 @@ export class GpuPbrEngine {
       albedo,
       normal,
       heightMap,
+      height16,
       roughness,
       metallic,
       ao,
       curvature,
       orm,
+      emissive,
       hasAlpha,
+      hasEmissive: eP.enabled,
     };
   }
 

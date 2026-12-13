@@ -2,6 +2,7 @@ import JSZip from 'jszip';
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { encodeGray16PngBlob } from './png16';
 import type {
   BlenderAxis,
   BlenderProjectionMode,
@@ -25,6 +26,8 @@ export interface GodotTresOptions {
   useOrm: boolean;
   includeHeight: boolean;
   includeAo?: boolean;
+  includeEmissive?: boolean;
+  emissiveIntensity?: number;
   hasAlpha?: boolean;
   normalScale?: number;
   uvScale?: number;
@@ -64,6 +67,10 @@ export function generateGodotTres(materialName: string, options: GodotTresOption
 
   if (options.includeHeight) {
     resources.push({ id: '6_height', file: `${safeName}_height.${ext}` });
+  }
+
+  if (options.includeEmissive) {
+    resources.push({ id: '7_emission', file: `${safeName}_emissive.${ext}` });
   }
 
   const loadSteps = resources.length + 1;
@@ -129,6 +136,15 @@ export function generateGodotTres(materialName: string, options: GodotTresOption
     lines.push('rim_tint = 0.35');
   }
 
+  if (options.includeEmissive) {
+    const eEnergy = Math.max(0, options.emissiveIntensity ?? 1.5);
+    lines.push('emission_enabled = true');
+    lines.push('emission = Color(0, 0, 0, 1)');
+    lines.push(`emission_energy_multiplier = ${eEnergy.toFixed(2)}`);
+    lines.push('emission_operator = 0');
+    lines.push('emission_texture = ExtResource("7_emission")');
+  }
+
   lines.push('texture_filter = 5');
   lines.push('');
 
@@ -139,6 +155,8 @@ export interface BlenderScriptOptions {
   ext: 'png' | 'webp';
   includeHeight: boolean;
   includeAo: boolean;
+  includeEmissive?: boolean;
+  emissiveIntensity?: number;
   hasAlpha?: boolean;
   projection?: BlenderProjectionMode;
   axis?: BlenderAxis;
@@ -171,6 +189,8 @@ export function generateBlenderScript(
   const uvScaleV = Math.max(0.05, options.uvScaleV ?? 1.0);
   const helicalTwist = options.helicalTwist ?? 0.0;
   const sheen = Math.max(0, Math.min(1, options.sheen ?? 0.0));
+  const includeEmissive = Boolean(options.includeEmissive);
+  const emissionStrength = Math.max(0, options.emissiveIntensity ?? 1.5);
   const useHeightBump = projection !== 'uv';
   const defaultRelief = useHeightBump ? 0.65 : 1.0;
 
@@ -201,6 +221,8 @@ BOX_BLEND = ${boxBlend.toFixed(3)}
 MACRO_ANTI_TILE = ${macroAntiTile ? 'True' : 'False'}
 INCLUDE_AO = ${options.includeAo ? 'True' : 'False'}
 INCLUDE_HEIGHT = ${options.includeHeight || useHeightBump ? 'True' : 'False'}
+INCLUDE_EMISSIVE = ${includeEmissive ? 'True' : 'False'}
+EMISSION_STRENGTH = ${emissionStrength.toFixed(3)}
 HAS_ALPHA = ${options.hasAlpha ? 'True' : 'False'}
 UV_SCALE_U = ${uvScaleU.toFixed(3)}
 UV_SCALE_V = ${uvScaleV.toFixed(3)}
@@ -471,6 +493,14 @@ def build_material():
     val_scale_v.location = (-1520, -440)
     val_scale_v.parent = ctrl_frame
 
+    val_emissive = None
+    if INCLUDE_EMISSIVE:
+        val_emissive = nodes.new(type="ShaderNodeValue")
+        val_emissive.label = "Emission_Strength"
+        val_emissive.outputs[0].default_value = EMISSION_STRENGTH
+        val_emissive.location = (-1520, -560)
+        val_emissive.parent = ctrl_frame
+
     safe_tile = nodes.new(type="ShaderNodeMath")
     safe_tile.operation = "MAXIMUM"
     safe_tile.location = (-1300, 260)
@@ -553,6 +583,7 @@ def build_material():
     metallic_node = add_tex_node("metallic", "Non-Color", -360)
     normal_tex_node = add_tex_node("normal", "Non-Color", -620)
     height_node = add_tex_node("height", "Non-Color", -880) if INCLUDE_HEIGHT else None
+    emissive_node = add_tex_node("emissive", "sRGB", -1140) if INCLUDE_EMISSIVE else None
 
     # --- Base Color (Albedo * AO) ---
     color_out = albedo_node.outputs["Color"]
@@ -644,6 +675,19 @@ def build_material():
                 bsdf.inputs["Sheen"].default_value = MATERIAL_SHEEN
             except Exception:
                 pass
+
+    if emissive_node is not None and val_emissive is not None:
+        try:
+            links.new(emissive_node.outputs["Color"], bsdf.inputs["Emission Color"])
+        except Exception:
+            try:
+                links.new(emissive_node.outputs["Color"], bsdf.inputs["Emission"])
+            except Exception:
+                pass
+        try:
+            links.new(val_emissive.outputs[0], bsdf.inputs["Emission Strength"])
+        except Exception:
+            pass
 
     # --- Normal / Bump Mapping ---
     # In Object Space projections ("box" / "cylindrical"), Height -> Bump avoids UV tangent seams.
@@ -750,7 +794,8 @@ function buildExportGeometry(meshType: PreviewMeshType): THREE.BufferGeometry {
 export async function generateGlbBlob(
   materialName: string,
   maps: GeneratedMaps,
-  meshType: PreviewMeshType = 'sphere'
+  meshType: PreviewMeshType = 'sphere',
+  emissiveIntensity = 1.0
 ): Promise<Blob> {
   const safeName = sanitizeMaterialName(materialName);
   const w = maps.width;
@@ -774,6 +819,15 @@ export async function generateGlbBlob(
   ormTex.wrapT = THREE.RepeatWrapping;
   ormTex.needsUpdate = true;
 
+  let emissiveTex: THREE.CanvasTexture | null = null;
+  if (maps.hasEmissive && maps.emissive) {
+    emissiveTex = new THREE.CanvasTexture(rgbaToCanvas(maps.emissive, w, h));
+    emissiveTex.colorSpace = THREE.SRGBColorSpace;
+    emissiveTex.wrapS = THREE.RepeatWrapping;
+    emissiveTex.wrapT = THREE.RepeatWrapping;
+    emissiveTex.needsUpdate = true;
+  }
+
   const material = new THREE.MeshStandardMaterial({
     name: safeName,
     map: albedoTex,
@@ -785,6 +839,13 @@ export async function generateGlbBlob(
     metalness: 1.0,
     aoMapIntensity: 1.0,
     alphaTest: maps.hasAlpha ? 0.5 : 0,
+    ...(emissiveTex
+      ? {
+          emissive: new THREE.Color(0xffffff),
+          emissiveMap: emissiveTex,
+          emissiveIntensity,
+        }
+      : {}),
   });
 
   const geometry = buildExportGeometry(meshType);
@@ -819,6 +880,7 @@ export async function generateGlbBlob(
     albedoTex.dispose();
     normalTex.dispose();
     ormTex.dispose();
+    emissiveTex?.dispose();
   }
 }
 
@@ -846,7 +908,7 @@ export async function exportBundle(
   const ext = options.format;
 
   if (bundleType === 'glb') {
-    const glb = await generateGlbBlob(safeName, maps, meshType);
+    const glb = await generateGlbBlob(safeName, maps, meshType, params.emissive.intensity);
     triggerDownload(glb, `${safeName}.glb`);
     return;
   }
@@ -854,20 +916,32 @@ export async function exportBundle(
   const zip = new JSZip();
   const w = maps.width;
   const h = maps.height;
+  const use16BitHeight = Boolean(ext === 'png' && options.height16Bit && maps.height16);
+  const includeEmissive = Boolean(maps.hasEmissive && options.includeMaps.emissive && maps.emissive);
 
   const addTexture = async (suffix: string, buffer: Uint8ClampedArray) => {
     const blob = await rgbaToBlob(buffer, w, h, ext);
     zip.file(`${safeName}_${suffix}.${ext}`, blob);
   };
 
+  const addHeightTexture = async () => {
+    if (use16BitHeight && maps.height16) {
+      const blob = await encodeGray16PngBlob(maps.height16, w, h);
+      zip.file(`${safeName}_height.png`, blob);
+    } else {
+      await addTexture('height', maps.heightMap);
+    }
+  };
+
   if (bundleType === 'pbr' || bundleType === 'all') {
     if (options.includeMaps.albedo) await addTexture('albedo', maps.albedo);
     if (options.includeMaps.normal) await addTexture('normal', maps.normal);
-    if (options.includeMaps.height) await addTexture('height', maps.heightMap);
+    if (options.includeMaps.height) await addHeightTexture();
     if (options.includeMaps.roughness) await addTexture('roughness', maps.roughness);
     if (options.includeMaps.metallic) await addTexture('metallic', maps.metallic);
     if (options.includeMaps.ao) await addTexture('ao', maps.ao);
     if (options.includeMaps.orm) await addTexture('orm', maps.orm);
+    if (includeEmissive) await addTexture('emissive', maps.emissive);
 
     zip.file(
       `${safeName}_metadata.json`,
@@ -877,6 +951,8 @@ export async function exportBundle(
           materialName: safeName,
           resolution: w,
           format: ext,
+          heightBitDepth: use16BitHeight ? 16 : 8,
+          hasEmissive: includeEmissive,
           normalConvention: options.normalFormat,
           ormChannels: { r: 'ao', g: 'roughness', b: 'metallic' },
           params,
@@ -898,7 +974,10 @@ export async function exportBundle(
       if (options.includeMaps.ao) await addTexture('ao', maps.ao);
     }
     if (options.includeMaps.height) {
-      await addTexture('height', maps.heightMap);
+      await addHeightTexture();
+    }
+    if (includeEmissive) {
+      await addTexture('emissive', maps.emissive);
     }
   }
 
@@ -908,6 +987,8 @@ export async function exportBundle(
       useOrm: options.godotUseOrm,
       includeHeight: options.includeMaps.height,
       includeAo: options.includeMaps.ao,
+      includeEmissive,
+      emissiveIntensity: params.emissive.intensity,
       hasAlpha: Boolean(maps.hasAlpha),
       uvScaleU: options.uvScaleU,
       uvScaleV: options.uvScaleV,
@@ -925,11 +1006,12 @@ export async function exportBundle(
     await addTexture('roughness', maps.roughness);
     await addTexture('metallic', maps.metallic);
     if (options.includeMaps.ao) await addTexture('ao', maps.ao);
-    if (needsHeightForBlender) await addTexture('height', maps.heightMap);
+    if (needsHeightForBlender) await addHeightTexture();
+    if (includeEmissive) await addTexture('emissive', maps.emissive);
   }
 
   if (bundleType === 'all' && needsHeightForBlender && !options.includeMaps.height) {
-    await addTexture('height', maps.heightMap);
+    await addHeightTexture();
   }
 
   if (bundleType === 'blender' || bundleType === 'all') {
@@ -937,6 +1019,8 @@ export async function exportBundle(
       ext,
       includeHeight: needsHeightForBlender,
       includeAo: options.includeMaps.ao,
+      includeEmissive,
+      emissiveIntensity: params.emissive.intensity,
       hasAlpha: Boolean(maps.hasAlpha),
       projection: options.blenderProjection,
       axis: options.blenderAxis,
@@ -952,13 +1036,13 @@ export async function exportBundle(
   }
 
   if (bundleType === 'all') {
-    const glb = await generateGlbBlob(safeName, maps, meshType);
+    const glb = await generateGlbBlob(safeName, maps, meshType, params.emissive.intensity);
     zip.file(`${safeName}.glb`, glb);
   }
 
   const readme = [
     `Inteligenterials Smart PBR Material: ${safeName}`,
-    `Resolution: ${w}x${h} | Format: ${ext.toUpperCase()} | Normal: ${options.normalFormat.toUpperCase()}`,
+    `Resolution: ${w}x${h} | Format: ${ext.toUpperCase()} | Height: ${use16BitHeight ? '16-bit PNG' : '8-bit'} | Normal: ${options.normalFormat.toUpperCase()}`,
     '',
     '- Godot 4: Copy all files into your project res://materials/ folder and drag the .tres onto your MeshInstance3D.',
     '- Blender: Open Scripting -> Load import_' + safeName + '_blender.py -> Run Script.',

@@ -670,8 +670,10 @@ const StudioWorkspace: React.FC = () => {
               <Viewport3D
                 maps={maps}
                 normalFormat={params.normal.format}
+                emissiveIntensity={params.emissive.intensity}
                 meshType={meshType}
                 onMeshTypeChange={setMeshType}
+                onNotify={showToast}
               />
               {viewMode === 'split' && (
                 <MapInspector2D

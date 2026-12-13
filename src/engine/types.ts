@@ -3,6 +3,7 @@ export type SeamlessAxis = 'xy' | 'y' | 'x';
 export type HeightSource = 'luminance' | 'red' | 'green' | 'blue' | 'saturation';
 export type NormalFormat = 'opengl' | 'directx';
 export type MetallicMode = 'uniform' | 'luminance' | 'chroma_split';
+export type EmissiveMode = 'luminance' | 'color_key';
 
 export interface PreprocessParams {
   rotation90: 0 | 90 | 180 | 270;
@@ -69,6 +70,18 @@ export interface MetallicParams {
   rustDesaturation: number;
 }
 
+export interface EmissiveParams {
+  enabled: boolean;
+  mode: EmissiveMode;
+  threshold: number;
+  softness: number;
+  targetColor: string;
+  colorTolerance: number;
+  useSourceColor: boolean;
+  tintColor: string;
+  intensity: number;
+}
+
 export interface SmartLayerParams {
   edgeWearAmount: number;
   edgeWearColor: string;
@@ -97,6 +110,7 @@ export interface MaterialParams {
   ao: AoParams;
   roughness: RoughnessParams;
   metallic: MetallicParams;
+  emissive: EmissiveParams;
   smart: SmartLayerParams;
 }
 
@@ -109,7 +123,8 @@ export type MapChannel =
   | 'metallic'
   | 'ao'
   | 'curvature'
-  | 'orm';
+  | 'orm'
+  | 'emissive';
 
 export interface GeneratedMaps {
   width: number;
@@ -118,12 +133,15 @@ export interface GeneratedMaps {
   albedo: Uint8ClampedArray;
   normal: Uint8ClampedArray;
   heightMap: Uint8ClampedArray;
+  height16?: Uint16Array;
   roughness: Uint8ClampedArray;
   metallic: Uint8ClampedArray;
   ao: Uint8ClampedArray;
   curvature: Uint8ClampedArray;
   orm: Uint8ClampedArray;
+  emissive: Uint8ClampedArray;
   hasAlpha?: boolean;
+  hasEmissive?: boolean;
 }
 
 export type MaskOutputMode = 'fill' | 'alpha';
@@ -181,12 +199,14 @@ export interface ExportMapSelection {
   metallic: boolean;
   ao: boolean;
   orm: boolean;
+  emissive: boolean;
 }
 
 export interface ExportOptions {
   materialName: string;
   resolution: 512 | 1024 | 2048 | 4096;
   format: 'png' | 'webp';
+  height16Bit: boolean;
   normalFormat: NormalFormat;
   godotUseOrm: boolean;
   includeMaps: ExportMapSelection;

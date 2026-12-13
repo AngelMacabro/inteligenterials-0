@@ -10,15 +10,18 @@ function hydrateMaps(
     width: t.width,
     height: t.height,
     hasAlpha: Boolean(t.hasAlpha),
+    hasEmissive: Boolean(t.hasEmissive),
     source,
     albedo: new Uint8ClampedArray(t.albedo),
     normal: new Uint8ClampedArray(t.normal),
     heightMap: new Uint8ClampedArray(t.heightMap),
+    height16: t.height16 ? new Uint16Array(t.height16) : undefined,
     roughness: new Uint8ClampedArray(t.roughness),
     metallic: new Uint8ClampedArray(t.metallic),
     ao: new Uint8ClampedArray(t.ao),
     curvature: new Uint8ClampedArray(t.curvature),
     orm: new Uint8ClampedArray(t.orm),
+    emissive: new Uint8ClampedArray(t.emissive),
   };
 }
 

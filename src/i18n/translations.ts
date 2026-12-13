@@ -164,6 +164,15 @@ export interface TranslationDict {
     threshold: string;
     softness: string;
     rustDesaturation: string;
+    emissiveSection: string;
+    emissiveEnabled: string;
+    emissiveMode: string;
+    modeColorKey: string;
+    targetColor: string;
+    colorTolerance: string;
+    useSourceColor: string;
+    emissiveTint: string;
+    emissiveIntensity: string;
     edgeWearSection: string;
     edgeWearAmount: string;
     edgeWearColor: string;
@@ -201,6 +210,7 @@ export interface TranslationDict {
     curvature: string;
     orm: string;
     ormHint: string;
+    emissive: string;
   };
   viewport: {
     mesh: string;
@@ -226,6 +236,11 @@ export interface TranslationDict {
     seamGuide: string;
     zoomFit: string;
     downloadMap: string;
+    loadHdri: string;
+    clearHdri: string;
+    showHdriBg: string;
+    exposure: string;
+    hdriLoading: string;
   };
   exportModal: {
     title: string;
@@ -234,6 +249,9 @@ export interface TranslationDict {
     sanitizedId: string;
     resolution: string;
     format: string;
+    height16Bit: string;
+    height16BitHint: string;
+    height16BitWebpNote: string;
     normalConvention: string;
     godotUseOrm: string;
     godotUseOrmHint: string;
@@ -284,6 +302,8 @@ export interface TranslationDict {
     gpuFallback: string;
     regionApplied: string;
     regionReset: string;
+    hdriLoaded: string;
+    hdriError: string;
   };
 }
 
@@ -485,6 +505,15 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       threshold: 'Umbral',
       softness: 'Transición',
       rustDesaturation: 'Aislamiento Óxido / Pintura',
+      emissiveSection: 'Emisivo / Brillo (Glow)',
+      emissiveEnabled: 'Activar Mapa Emisivo',
+      emissiveMode: 'Método de Extracción',
+      modeColorKey: 'Color Clave (Key)',
+      targetColor: 'Color Objetivo',
+      colorTolerance: 'Tolerancia de Color',
+      useSourceColor: 'Conservar Color Original',
+      emissiveTint: 'Color de Emisión',
+      emissiveIntensity: 'Intensidad Emisiva',
       edgeWearSection: 'Desgaste de Bordes (Edge Wear)',
       edgeWearAmount: 'Cantidad de Desgaste',
       edgeWearColor: 'Color de Aristas',
@@ -522,6 +551,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       curvature: 'Curvatura',
       orm: 'ORM (R:AO G:Rgh B:Met)',
       ormHint: 'Empaquetado estándar Godot / Unreal',
+      emissive: 'Emisivo',
     },
     viewport: {
       mesh: 'Geometría',
@@ -547,6 +577,11 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       seamGuide: 'Guía de Costura',
       zoomFit: 'Ajustar',
       downloadMap: 'Descargar Mapa',
+      loadHdri: 'HDRI',
+      clearHdri: 'Quitar HDRI personalizado',
+      showHdriBg: 'Mostrar fondo HDRI',
+      exposure: 'Exposición',
+      hdriLoading: 'Cargando HDRI...',
     },
     exportModal: {
       title: 'Exportar Material PBR',
@@ -555,6 +590,9 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       sanitizedId: 'Identificador de archivo',
       resolution: 'Resolución de Exportación',
       format: 'Formato de Texturas',
+      height16Bit: 'Heightmap PNG de 16 bits (Alta precisión)',
+      height16BitHint: '65,536 niveles para desplazamiento limpio sin escalonamiento en Blender y Godot 4.',
+      height16BitWebpNote: 'Cambia el formato de texturas a PNG para activar exportación de 16 bits.',
       normalConvention: 'Formato de Normal Map',
       godotUseOrm: 'Usar mapa ORM empaquetado en Godot (.tres)',
       godotUseOrmHint: 'Reduce memoria VRAM combinando AO (R), Roughness (G) y Metallic (B).',
@@ -605,6 +643,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       gpuFallback: 'WebGL2 GPU no disponible para esta operación; usando CPU Worker',
       regionApplied: 'Región / máscara aplicada como fuente',
       regionReset: 'Imagen original restaurada',
+      hdriLoaded: 'HDRI personalizado cargado en el visor 3D',
+      hdriError: 'No se pudo cargar el archivo .hdr / .exr',
     },
   },
   en: {
@@ -804,6 +844,15 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       threshold: 'Threshold',
       softness: 'Falloff Softness',
       rustDesaturation: 'Oxide / Paint Isolation',
+      emissiveSection: 'Emissive / Glow',
+      emissiveEnabled: 'Enable Emissive Map',
+      emissiveMode: 'Extraction Method',
+      modeColorKey: 'Target Color Key',
+      targetColor: 'Target Color',
+      colorTolerance: 'Color Tolerance',
+      useSourceColor: 'Preserve Source Color',
+      emissiveTint: 'Emission Tint Color',
+      emissiveIntensity: 'Emission Strength',
       edgeWearSection: 'Edge Wear',
       edgeWearAmount: 'Wear Amount',
       edgeWearColor: 'Edge Color',
@@ -841,6 +890,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       curvature: 'Curvature',
       orm: 'ORM (R:AO G:Rgh B:Met)',
       ormHint: 'Standard Godot / Unreal packed texture',
+      emissive: 'Emissive',
     },
     viewport: {
       mesh: 'Geometry',
@@ -866,6 +916,11 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       seamGuide: 'Seam Guide',
       zoomFit: 'Fit',
       downloadMap: 'Download Map',
+      loadHdri: 'HDRI',
+      clearHdri: 'Remove custom HDRI',
+      showHdriBg: 'Show HDRI background',
+      exposure: 'Exposure',
+      hdriLoading: 'Loading HDRI...',
     },
     exportModal: {
       title: 'Export PBR Material',
@@ -874,6 +929,9 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       sanitizedId: 'Safe file identifier',
       resolution: 'Export Resolution',
       format: 'Texture Format',
+      height16Bit: '16-bit PNG Heightmap (High precision)',
+      height16BitHint: '65,536 levels for smooth Blender Cycles displacement & Godot 4 Deep Parallax without banding.',
+      height16BitWebpNote: 'Switch texture format to PNG to enable 16-bit heightmap export.',
       normalConvention: 'Normal Map Format',
       godotUseOrm: 'Use packed ORM texture in Godot (.tres)',
       godotUseOrmHint: 'Saves VRAM by packing AO (R), Roughness (G), and Metallic (B).',
@@ -924,6 +982,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       gpuFallback: 'WebGL2 GPU unavailable for this step; falling back to CPU Worker',
       regionApplied: 'Region / mask applied as source',
       regionReset: 'Full original image restored',
+      hdriLoaded: 'Custom HDRI loaded into 3D viewport',
+      hdriError: 'Failed to load .hdr / .exr environment file',
     },
   },
 };

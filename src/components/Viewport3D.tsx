@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { RotateCw, Focus, SunMedium, Box } from 'lucide-react';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
+import { RotateCw, Focus, SunMedium, Box, Upload, Eye, EyeOff, X, Loader2 } from 'lucide-react';
 import { useI18n } from '../i18n/LanguageContext';
 import type {
   EnvironmentPreset,
@@ -14,8 +16,10 @@ import type {
 interface Viewport3DProps {
   maps: GeneratedMaps | null;
   normalFormat: NormalFormat;
+  emissiveIntensity: number;
   meshType: PreviewMeshType;
   onMeshTypeChange: (m: PreviewMeshType) => void;
+  onNotify?: (msg: string, tone?: 'info' | 'error') => void;
 }
 
 function createPreviewGeometry(type: PreviewMeshType): THREE.BufferGeometry {
@@ -68,7 +72,7 @@ function createPreviewGeometry(type: PreviewMeshType): THREE.BufferGeometry {
 function buildProceduralEnv(
   renderer: THREE.WebGLRenderer,
   preset: EnvironmentPreset
-): THREE.Texture {
+): THREE.WebGLRenderTarget {
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
 
@@ -153,7 +157,7 @@ function buildProceduralEnv(
   });
   pmrem.dispose();
 
-  return rt.texture;
+  return rt;
 }
 
 interface TextureSlots {
@@ -165,6 +169,7 @@ interface TextureSlots {
   roughness: THREE.DataTexture;
   metallic: THREE.DataTexture;
   ao: THREE.DataTexture;
+  emissive: THREE.DataTexture;
 }
 
 function createDataTexture(
@@ -211,18 +216,26 @@ function disposeTextureSlots(slots: TextureSlots | null): void {
   slots.roughness.dispose();
   slots.metallic.dispose();
   slots.ao.dispose();
+  slots.emissive.dispose();
 }
 
 export const Viewport3D: React.FC<Viewport3DProps> = ({
   maps,
   normalFormat,
+  emissiveIntensity,
   meshType,
   onMeshTypeChange,
+  onNotify,
 }) => {
   const { t } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
+  const hdriInputRef = useRef<HTMLInputElement>(null);
 
   const [envPreset, setEnvPreset] = useState<EnvironmentPreset>('studio');
+  const [customHdriName, setCustomHdriName] = useState<string | null>(null);
+  const [hdriLoading, setHdriLoading] = useState<boolean>(false);
+  const [showHdriBg, setShowHdriBg] = useState<boolean>(false);
+  const [exposure, setExposure] = useState<number>(1.05);
   const [uvRepeatU, setUvRepeatU] = useState<number>(1);
   const [uvRepeatV, setUvRepeatV] = useState<number>(1);
   const [displacementScale, setDisplacementScale] = useState<number>(0.035);
@@ -238,7 +251,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     material: THREE.MeshStandardMaterial;
     keyLight: THREE.DirectionalLight;
     rimLight: THREE.DirectionalLight;
-    envTex: THREE.Texture | null;
+    envRt: THREE.WebGLRenderTarget | null;
     slots: TextureSlots | null;
   } | null>(null);
 
@@ -254,12 +267,15 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   uvRepeatVRef.current = uvRepeatV;
   const normalFormatRef = useRef(normalFormat);
   normalFormatRef.current = normalFormat;
+  const emissiveIntRef = useRef(emissiveIntensity);
+  emissiveIntRef.current = emissiveIntensity;
 
   const applyMapsToScene = (
     nextMaps: GeneratedMaps,
     repU: number,
     repV: number,
-    normFmt: NormalFormat
+    normFmt: NormalFormat,
+    emissiveInt: number
   ) => {
     const s = sceneRef.current;
     if (!s) return;
@@ -276,6 +292,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         roughness: createDataTexture(nextMaps.roughness, width, height, false, repU, repV),
         metallic: createDataTexture(nextMaps.metallic, width, height, false, repU, repV),
         ao: createDataTexture(nextMaps.ao, width, height, false, repU, repV),
+        emissive: createDataTexture(nextMaps.emissive, width, height, true, repU, repV),
       };
       s.slots = nextSlots;
       s.material.map = nextSlots.albedo;
@@ -284,6 +301,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       s.material.roughnessMap = nextSlots.roughness;
       s.material.metalnessMap = nextSlots.metallic;
       s.material.aoMap = nextSlots.ao;
+      s.material.emissiveMap = nextSlots.emissive;
       s.material.needsUpdate = true;
     } else {
       updateDataTexture(s.slots.albedo, nextMaps.albedo, repU, repV);
@@ -292,7 +310,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       updateDataTexture(s.slots.roughness, nextMaps.roughness, repU, repV);
       updateDataTexture(s.slots.metallic, nextMaps.metallic, repU, repV);
       updateDataTexture(s.slots.ao, nextMaps.ao, repU, repV);
+      updateDataTexture(s.slots.emissive, nextMaps.emissive, repU, repV);
     }
+
+    s.material.emissive.setHex(nextMaps.hasEmissive ? 0xffffff : 0x000000);
+    s.material.emissiveIntensity = nextMaps.hasEmissive ? emissiveInt : 0;
 
     const targetAlphaTest = nextMaps.hasAlpha ? 0.5 : 0;
     if (s.material.alphaTest !== targetAlphaTest) {
@@ -370,8 +392,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     const mesh = new THREE.Mesh(createPreviewGeometry('sphere'), material);
     scene.add(mesh);
 
-    const envTex = buildProceduralEnv(renderer, 'studio');
-    scene.environment = envTex;
+    const envRt = buildProceduralEnv(renderer, 'studio');
+    scene.environment = envRt.texture;
 
     sceneRef.current = {
       renderer,
@@ -382,7 +404,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       material,
       keyLight,
       rimLight,
-      envTex,
+      envRt,
       slots: null,
     };
 
@@ -391,7 +413,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         latestMapsRef.current,
         uvRepeatURef.current,
         uvRepeatVRef.current,
-        normalFormatRef.current
+        normalFormatRef.current,
+        emissiveIntRef.current
       );
     }
 
@@ -432,8 +455,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       mesh.geometry.dispose();
       material.dispose();
       disposeTextureSlots(sceneRef.current?.slots ?? null);
-      if (sceneRef.current?.envTex) {
-        sceneRef.current.envTex.dispose();
+      if (sceneRef.current?.envRt) {
+        sceneRef.current.envRt.dispose();
       }
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
@@ -458,18 +481,93 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     needsRenderRef.current = true;
   }, [meshType]);
 
-  // Update Procedural Environment
+  // Update Procedural Environment (only when not using a custom HDRI)
+  useEffect(() => {
+    const s = sceneRef.current;
+    if (!s || customHdriName) return;
+    const nextRt = buildProceduralEnv(s.renderer, envPreset);
+    s.scene.environment = nextRt.texture;
+    if (showHdriBg) {
+      s.scene.background = nextRt.texture;
+      s.scene.backgroundBlurriness = 0.08;
+    }
+    if (s.envRt) s.envRt.dispose();
+    s.envRt = nextRt;
+    needsRenderRef.current = true;
+  }, [envPreset, customHdriName, showHdriBg]);
+
+  // Toggle Environment vs Dark Studio Background + Exposure
   useEffect(() => {
     const s = sceneRef.current;
     if (!s) return;
-    const nextEnv = buildProceduralEnv(s.renderer, envPreset);
-    s.scene.environment = nextEnv;
-    if (s.envTex) s.envTex.dispose();
-    s.envTex = nextEnv;
+    if (showHdriBg && s.envRt) {
+      s.scene.background = s.envRt.texture;
+      s.scene.backgroundBlurriness = 0.08;
+    } else {
+      s.scene.background = new THREE.Color(0x0b0e14);
+      s.scene.backgroundBlurriness = 0;
+    }
     needsRenderRef.current = true;
-  }, [envPreset]);
+  }, [showHdriBg]);
 
-  // Update Light Rotation & Displacement
+  useEffect(() => {
+    const s = sceneRef.current;
+    if (!s) return;
+    s.renderer.toneMappingExposure = exposure;
+    needsRenderRef.current = true;
+  }, [exposure]);
+
+  const handleLoadHdriFile = async (file: File) => {
+    const s = sceneRef.current;
+    if (!s) return;
+    const lower = file.name.toLowerCase();
+    const isExr = lower.endsWith('.exr');
+    const isHdr = lower.endsWith('.hdr');
+    if (!isExr && !isHdr) {
+      onNotify?.(t.viewport.hdriLoading ? t.toasts.hdriError : 'Invalid HDRI file', 'error');
+      return;
+    }
+
+    setHdriLoading(true);
+    const url = URL.createObjectURL(file);
+    try {
+      const rawTex = await (isExr
+        ? new EXRLoader().loadAsync(url)
+        : new RGBELoader().loadAsync(url));
+      rawTex.mapping = THREE.EquirectangularReflectionMapping;
+
+      const currScene = sceneRef.current;
+      if (!currScene) {
+        rawTex.dispose();
+        return;
+      }
+
+      const pmrem = new THREE.PMREMGenerator(currScene.renderer);
+      pmrem.compileEquirectangularShader();
+      const rt = pmrem.fromEquirectangular(rawTex);
+      rawTex.dispose();
+      pmrem.dispose();
+
+      currScene.scene.environment = rt.texture;
+      if (showHdriBg) {
+        currScene.scene.background = rt.texture;
+        currScene.scene.backgroundBlurriness = 0.08;
+      }
+      if (currScene.envRt) currScene.envRt.dispose();
+      currScene.envRt = rt;
+      setCustomHdriName(file.name);
+      needsRenderRef.current = true;
+      onNotify?.(t.toasts.hdriLoaded);
+    } catch (err) {
+      console.error('Failed to load HDRI:', err);
+      onNotify?.(t.toasts.hdriError, 'error');
+    } finally {
+      URL.revokeObjectURL(url);
+      setHdriLoading(false);
+    }
+  };
+
+  // Update Light Rotation, Displacement & Emissive Strength
   useEffect(() => {
     const s = sceneRef.current;
     if (!s) return;
@@ -487,11 +585,18 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     needsRenderRef.current = true;
   }, [displacementScale]);
 
+  useEffect(() => {
+    const s = sceneRef.current;
+    if (!s) return;
+    s.material.emissiveIntensity = maps?.hasEmissive ? emissiveIntensity : 0;
+    needsRenderRef.current = true;
+  }, [emissiveIntensity, maps?.hasEmissive]);
+
   // Upload Generated Maps directly into GPU DataTextures
   useEffect(() => {
     if (!maps) return;
-    applyMapsToScene(maps, uvRepeatU, uvRepeatV, normalFormat);
-  }, [maps, uvRepeatU, uvRepeatV, normalFormat]);
+    applyMapsToScene(maps, uvRepeatU, uvRepeatV, normalFormat, emissiveIntensity);
+  }, [maps, uvRepeatU, uvRepeatV, normalFormat, emissiveIntensity]);
 
   const handleResetCamera = () => {
     const s = sceneRef.current;
@@ -547,10 +652,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         </div>
 
         <div className="pointer-events-auto flex items-center gap-1.5 bg-[#121620]/85 backdrop-blur-md border border-[#272e40] rounded-lg px-2 py-1 shadow-lg">
-          <SunMedium className="w-3.5 h-3.5 text-amber-400" />
+          <SunMedium className="w-3.5 h-3.5 text-amber-400 shrink-0" />
           <select
             value={envPreset}
-            onChange={(e) => setEnvPreset(e.target.value as EnvironmentPreset)}
+            onChange={(e) => {
+              setCustomHdriName(null);
+              setEnvPreset(e.target.value as EnvironmentPreset);
+            }}
             className="bg-transparent text-xs text-slate-200 outline-none cursor-pointer pr-1"
           >
             {envOptions.map((ev) => (
@@ -559,6 +667,68 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               </option>
             ))}
           </select>
+
+          <div className="h-3.5 w-px bg-[#272e40]" />
+
+          <input
+            ref={hdriInputRef}
+            type="file"
+            accept=".hdr,.exr"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void handleLoadHdriFile(file);
+              e.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            disabled={hdriLoading}
+            onClick={() => hdriInputRef.current?.click()}
+            title={t.viewport.loadHdri}
+            className={`flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+              customHdriName
+                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                : 'text-slate-300 hover:bg-[#1e2433] border border-transparent'
+            }`}
+          >
+            {hdriLoading ? (
+              <Loader2 className="w-3 h-3 animate-spin" />
+            ) : (
+              <Upload className="w-3 h-3 text-sky-400" />
+            )}
+            <span className="max-w-[90px] truncate">
+              {hdriLoading
+                ? t.viewport.hdriLoading
+                : customHdriName
+                  ? customHdriName
+                  : t.viewport.loadHdri}
+            </span>
+          </button>
+
+          {customHdriName && (
+            <button
+              type="button"
+              onClick={() => setCustomHdriName(null)}
+              title={t.viewport.clearHdri}
+              className="p-0.5 rounded text-slate-400 hover:text-rose-300 hover:bg-[#1e2433] cursor-pointer"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setShowHdriBg((v) => !v)}
+            title={t.viewport.showHdriBg}
+            className={`p-1 rounded transition-colors cursor-pointer ${
+              showHdriBg
+                ? 'bg-sky-500/20 text-sky-300'
+                : 'text-slate-400 hover:text-slate-200 hover:bg-[#1e2433]'
+            }`}
+          >
+            {showHdriBg ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+          </button>
         </div>
       </div>
 
@@ -630,6 +800,21 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               value={lightAngle}
               onChange={(e) => setLightAngle(parseFloat(e.target.value))}
               className="w-20 studio-slider amber"
+            />
+          </label>
+
+          <div className="h-3.5 w-px bg-[#272e40] hidden xl:block" />
+
+          <label className="hidden xl:flex items-center gap-2 text-[11px] text-slate-400">
+            <span>{t.viewport.exposure}</span>
+            <input
+              type="range"
+              min={0.3}
+              max={2.4}
+              step={0.05}
+              value={exposure}
+              onChange={(e) => setExposure(parseFloat(e.target.value))}
+              className="w-16 studio-slider"
             />
           </label>
         </div>

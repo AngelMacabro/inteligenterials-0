@@ -169,6 +169,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
           { channel: 'ao', label: t.maps.ao, buf: maps.ao },
           { channel: 'curvature', label: t.maps.curvature, buf: maps.curvature },
           { channel: 'orm', label: 'ORM', buf: maps.orm },
+          { channel: 'emissive', label: t.maps.emissive, buf: maps.emissive },
         ]
       : [];
 

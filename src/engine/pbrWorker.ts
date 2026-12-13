@@ -38,14 +38,17 @@ export interface TransferableMaps {
   width: number;
   height: number;
   hasAlpha: boolean;
+  hasEmissive: boolean;
   albedo: ArrayBuffer;
   normal: ArrayBuffer;
   heightMap: ArrayBuffer;
+  height16: ArrayBuffer;
   roughness: ArrayBuffer;
   metallic: ArrayBuffer;
   ao: ArrayBuffer;
   curvature: ArrayBuffer;
   orm: ArrayBuffer;
+  emissive: ArrayBuffer;
 }
 
 export type WorkerResponse =
@@ -131,6 +134,9 @@ ctx.onmessage = (ev: MessageEvent<WorkerRequest>) => {
           ? out.normal.slice().buffer
           : out.normal.buffer;
       const heightBuf = out.heightMap.slice().buffer;
+      const height16Buf = (
+        out.height16 ? out.height16.slice() : new Uint16Array(out.width * out.height)
+      ).buffer;
       const aoBuf = out.ao.slice().buffer;
       const curvBuf = out.curvature.slice().buffer;
 
@@ -138,19 +144,23 @@ ctx.onmessage = (ev: MessageEvent<WorkerRequest>) => {
       const roughBuf = out.roughness.buffer;
       const metalBuf = out.metallic.buffer;
       const ormBuf = out.orm.buffer;
+      const emissiveBuf = out.emissive.buffer;
 
       const payload: TransferableMaps = {
         width: out.width,
         height: out.height,
         hasAlpha: Boolean(out.hasAlpha),
+        hasEmissive: Boolean(out.hasEmissive),
         albedo: albedoBuf as ArrayBuffer,
         normal: normalBuf as ArrayBuffer,
         heightMap: heightBuf as ArrayBuffer,
+        height16: height16Buf as ArrayBuffer,
         roughness: roughBuf as ArrayBuffer,
         metallic: metalBuf as ArrayBuffer,
         ao: aoBuf as ArrayBuffer,
         curvature: curvBuf as ArrayBuffer,
         orm: ormBuf as ArrayBuffer,
+        emissive: emissiveBuf as ArrayBuffer,
       };
 
       ctx.postMessage(
@@ -159,11 +169,13 @@ ctx.onmessage = (ev: MessageEvent<WorkerRequest>) => {
           payload.albedo,
           payload.normal,
           payload.heightMap,
+          payload.height16,
           payload.roughness,
           payload.metallic,
           payload.ao,
           payload.curvature,
           payload.orm,
+          payload.emissive,
         ]
       );
       return;
@@ -188,29 +200,38 @@ ctx.onmessage = (ev: MessageEvent<WorkerRequest>) => {
         exportAiDepth
       );
 
+      const height16Export = out.height16
+        ? (out.height16.buffer as ArrayBuffer)
+        : new Uint16Array(out.width * out.height).buffer;
+
       const payload: TransferableMaps = {
         width: out.width,
         height: out.height,
         hasAlpha: Boolean(out.hasAlpha),
+        hasEmissive: Boolean(out.hasEmissive),
         albedo: out.albedo.buffer as ArrayBuffer,
         normal: out.normal.buffer as ArrayBuffer,
         heightMap: out.heightMap.buffer as ArrayBuffer,
+        height16: height16Export,
         roughness: out.roughness.buffer as ArrayBuffer,
         metallic: out.metallic.buffer as ArrayBuffer,
         ao: out.ao.buffer as ArrayBuffer,
         curvature: out.curvature.buffer as ArrayBuffer,
         orm: out.orm.buffer as ArrayBuffer,
+        emissive: out.emissive.buffer as ArrayBuffer,
       };
 
       ctx.postMessage({ type: 'exportResult', jobId: msg.jobId, maps: payload }, [
         payload.albedo,
         payload.normal,
         payload.heightMap,
+        payload.height16,
         payload.roughness,
         payload.metallic,
         payload.ao,
         payload.curvature,
         payload.orm,
+        payload.emissive,
       ]);
     }
   } catch (err) {

@@ -41,6 +41,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [materialName, setMaterialName] = useState(defaultMaterialName);
   const [resolution, setResolution] = useState<512 | 1024 | 2048 | 4096>(1024);
   const [format, setFormat] = useState<'png' | 'webp'>('png');
+  const [height16Bit, setHeight16Bit] = useState<boolean>(true);
   const [normalFormat, setNormalFormat] = useState<NormalFormat>(defaultNormalFormat);
   const [godotUseOrm, setGodotUseOrm] = useState(true);
   const [blenderProjection, setBlenderProjection] = useState<BlenderProjectionMode>('box');
@@ -60,6 +61,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     metallic: true,
     ao: true,
     orm: true,
+    emissive: true,
   });
   const [busyBundle, setBusyBundle] = useState<ExportBundleType | null>(null);
 
@@ -79,6 +81,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         materialName,
         resolution,
         format,
+        height16Bit,
         normalFormat,
         godotUseOrm,
         includeMaps,
@@ -145,6 +148,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     { key: 'metallic', label: t.maps.metallic },
     { key: 'ao', label: t.maps.ao },
     { key: 'orm', label: 'ORM' },
+    { key: 'emissive', label: t.maps.emissive },
   ];
 
   return (
@@ -260,6 +264,34 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 ))}
               </div>
             </div>
+          </div>
+
+          {/* 16-bit Heightmap PNG Toggle */}
+          <div className="rounded-xl bg-[#0e121a] border border-[#242a3b] p-3 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-semibold text-slate-200">
+                {t.exportModal.height16Bit}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">
+                {format === 'png'
+                  ? t.exportModal.height16BitHint
+                  : t.exportModal.height16BitWebpNote}
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={format !== 'png'}
+              onClick={() => setHeight16Bit((v) => !v)}
+              className={`w-10 h-5 rounded-full p-0.5 transition-colors shrink-0 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                height16Bit && format === 'png' ? 'bg-emerald-500' : 'bg-[#272e40]'
+              }`}
+            >
+              <div
+                className={`w-4 h-4 rounded-full bg-white transition-transform ${
+                  height16Bit && format === 'png' ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
           </div>
 
           {/* Godot ORM Toggle */}

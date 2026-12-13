@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { inflateSync } from 'node:zlib';
 import {
   toroidalAnisotropicNoise,
   toroidalDomainWarpedFbm,
@@ -30,6 +31,7 @@ import {
 import { GpuPbrEngine } from '../gpuPbrEngine';
 import { PbrWorkerClient } from '../workerClient';
 import { applyMaskToRgba } from '../maskProcessor';
+import { computeCrc32, encodeGray16Png } from '../png16';
 import type { WorkerRequest, WorkerResponse } from '../pbrWorker';
 
 function makeGradientRgba(w: number, h: number): Uint8ClampedArray {
@@ -436,6 +438,7 @@ describe('Smart PBR Processing Engine', () => {
               } as MessageEvent<WorkerResponse>);
             } else {
               const buf = new Uint8ClampedArray(16).buffer;
+              const h16Buf = new Uint16Array(4).buffer;
               this.onmessage?.({
                 data: {
                   type: 'result',
@@ -444,14 +447,18 @@ describe('Smart PBR Processing Engine', () => {
                   maps: {
                     width: 2,
                     height: 2,
+                    hasAlpha: false,
+                    hasEmissive: false,
                     albedo: buf.slice(0),
                     normal: buf.slice(0),
                     heightMap: buf.slice(0),
+                    height16: h16Buf,
                     roughness: buf.slice(0),
                     metallic: buf.slice(0),
                     ao: buf.slice(0),
                     curvature: buf.slice(0),
                     orm: buf.slice(0),
+                    emissive: buf.slice(0),
                   },
                 },
               } as MessageEvent<WorkerResponse>);
@@ -587,6 +594,116 @@ describe('Smart PBR Processing Engine', () => {
     expect(Math.abs(yTiled.lum[16] - yTiled.lum[(h - 1) * w + 16])).toBeLessThan(0.05);
     expect(Math.abs(yTiled.lum[16 * w + 0] - yTiled.lum[16 * w + (w - 1)])).toBeGreaterThan(0.25);
   });
+
+  it('produces >8-bit height16 precision and extracts emissive glow by luminance and color key', () => {
+    // 1. 16-bit height precision (>256 unique levels on an interpolated/blurred slope)
+    const w = 512;
+    const h = 4;
+    const wideRamp = makeGradientRgba(w, h);
+    const heightParams = cloneParams(DEFAULT_PARAMS);
+    heightParams.preprocess.seamlessEnabled = false;
+    heightParams.preprocess.delightStrength = 0;
+    heightParams.height.blur = 4;
+    heightParams.height.contrast = 1.0;
+
+    const rampMaps = generatePbrMaps(wideRamp, w, h, heightParams);
+    expect(rampMaps.height16).toBeInstanceOf(Uint16Array);
+    expect(rampMaps.height16?.length).toBe(w * h);
+    const unique16 = new Set<number>();
+    for (let x = 0; x < w; x++) {
+      unique16.add(rampMaps.height16![x]);
+    }
+    expect(unique16.size).toBeGreaterThan(256);
+
+    // 2. Smart Emissive extraction (Luminance + Color Key)
+    const ew = 24;
+    const eh = 24;
+    const img = new Uint8ClampedArray(ew * eh * 4);
+    for (let y = 0; y < eh; y++) {
+      for (let x = 0; x < ew; x++) {
+        const i4 = (y * ew + x) * 4;
+        const isOrangeCenter = x >= 8 && x < 16 && y >= 8 && y < 16;
+        img[i4] = isOrangeCenter ? 255 : 25;
+        img[i4 + 1] = isOrangeCenter ? 106 : 30;
+        img[i4 + 2] = isOrangeCenter ? 0 : 40;
+        img[i4 + 3] = 255;
+      }
+    }
+
+    const lumEmissiveParams = cloneParams(DEFAULT_PARAMS);
+    lumEmissiveParams.preprocess.seamlessEnabled = false;
+    lumEmissiveParams.preprocess.delightStrength = 0;
+    lumEmissiveParams.emissive = {
+      enabled: true,
+      mode: 'luminance',
+      threshold: 0.45,
+      softness: 0.08,
+      targetColor: '#ff6a00',
+      colorTolerance: 0.25,
+      useSourceColor: true,
+      tintColor: '#00ffff',
+      intensity: 2.2,
+    };
+    const lumMaps = generatePbrMaps(img, ew, eh, lumEmissiveParams);
+    expect(lumMaps.hasEmissive).toBe(true);
+    const cIdx = (12 * ew + 12) * 4;
+    const oIdx = (2 * ew + 2) * 4;
+    expect(lumMaps.emissive[cIdx]).toBeGreaterThan(200);
+    expect(lumMaps.emissive[oIdx]).toBe(0);
+
+    const keyParams = cloneParams(lumEmissiveParams);
+    keyParams.emissive.mode = 'color_key';
+    keyParams.emissive.useSourceColor = false;
+    keyParams.emissive.tintColor = '#00e5ff';
+    const keyMaps = generatePbrMaps(img, ew, eh, keyParams);
+    expect(keyMaps.emissive[cIdx]).toBe(0);
+    expect(keyMaps.emissive[cIdx + 1]).toBeGreaterThan(200);
+    expect(keyMaps.emissive[cIdx + 2]).toBeGreaterThan(220);
+    expect(keyMaps.emissive[oIdx + 2]).toBe(0);
+  });
+});
+
+describe('16-bit PNG & Exporter Upgrades', () => {
+  it('encodes valid 16-bit grayscale PNG chunks with lossless zlib payload', async () => {
+    const w = 4;
+    const h = 2;
+    const samples = new Uint16Array([0, 257, 16384, 32768, 45000, 52341, 60000, 65535]);
+    const png = await encodeGray16Png(samples, w, h);
+
+    // PNG Magic signature
+    expect(Array.from(png.slice(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+
+    const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
+    // IHDR starts at byte 8 (4 bytes len=13, 4 bytes 'IHDR', 13 bytes data, 4 bytes CRC)
+    expect(view.getUint32(8, false)).toBe(13);
+    expect(String.fromCharCode(png[12], png[13], png[14], png[15])).toBe('IHDR');
+    expect(view.getUint32(16, false)).toBe(w);
+    expect(view.getUint32(20, false)).toBe(h);
+    expect(png[24]).toBe(16); // bitDepth = 16
+    expect(png[25]).toBe(0);  // colorType = 0 grayscale
+    expect(view.getUint32(29, false)).toBe(computeCrc32(png, 12, 29));
+
+    // IDAT chunk starts at byte 33
+    const idatLen = view.getUint32(33, false);
+    expect(String.fromCharCode(png[37], png[38], png[39], png[40])).toBe('IDAT');
+    const idatPayload = png.slice(41, 41 + idatLen);
+    expect(view.getUint32(41 + idatLen, false)).toBe(
+      computeCrc32(png, 37, 41 + idatLen)
+    );
+
+    // Decompress with Node zlib and verify 16-bit big-endian scanlines round-trip exactly
+    const inflated = inflateSync(idatPayload);
+    const decoded = new Uint16Array(w * h);
+    const rowBytes = 1 + w * 2;
+    for (let y = 0; y < h; y++) {
+      expect(inflated[y * rowBytes]).toBe(0); // filter byte 0
+      for (let x = 0; x < w; x++) {
+        const off = y * rowBytes + 1 + x * 2;
+        decoded[y * w + x] = (inflated[off] << 8) | inflated[off + 1];
+      }
+    }
+    expect(Array.from(decoded)).toEqual(Array.from(samples));
+  });
 });
 
 describe('Exporters & Preset Serialization', () => {
@@ -721,6 +838,32 @@ describe('Exporters & Preset Serialization', () => {
     expect(ropePy).toContain('MATERIAL_SHEEN = 0.400');
     expect(ropePy).toContain('Sheen Weight');
     expect(ropePy).toContain('Twist');
+
+    const neonTres = generateGodotTres('Neon Grid', {
+      ext: 'png',
+      useOrm: true,
+      includeHeight: true,
+      includeEmissive: true,
+      emissiveIntensity: 2.5,
+    });
+    expect(neonTres).toContain('7_emission');
+    expect(neonTres).toContain('neon_grid_emissive.png');
+    expect(neonTres).toContain('emission_enabled = true');
+    expect(neonTres).toContain('emission_energy_multiplier = 2.50');
+    expect(neonTres).toContain('emission_texture = ExtResource("7_emission")');
+
+    const neonPy = generateBlenderScript('Neon Grid', {
+      ext: 'png',
+      includeHeight: true,
+      includeAo: true,
+      includeEmissive: true,
+      emissiveIntensity: 2.5,
+    });
+    expect(neonPy).toContain('INCLUDE_EMISSIVE = True');
+    expect(neonPy).toContain('EMISSION_STRENGTH = 2.500');
+    expect(neonPy).toContain('add_tex_node("emissive", "sRGB"');
+    expect(neonPy).toContain('Emission Color');
+    expect(neonPy).toContain('Emission Strength');
   });
 
   it('round-trips preset JSON serialization cleanly', () => {

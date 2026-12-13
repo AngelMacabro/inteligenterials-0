@@ -10,6 +10,7 @@ import { useI18n } from '../i18n/LanguageContext';
 import { DEFAULT_PARAMS } from '../engine/presets';
 import { SliderControl } from './SliderControl';
 import type {
+  EmissiveMode,
   HeightSource,
   MaterialParams,
   MetallicMode,
@@ -182,6 +183,15 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
     onChange((p) => ({
       ...p,
       metallic: { ...p.metallic, [key]: val },
+    }));
+
+  const updateEmissive = <K extends keyof MaterialParams['emissive']>(
+    key: K,
+    val: MaterialParams['emissive'][K]
+  ) =>
+    onChange((p) => ({
+      ...p,
+      emissive: { ...p.emissive, [key]: val },
     }));
 
   const updateSmart = <K extends keyof MaterialParams['smart']>(
@@ -802,6 +812,108 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   resetHint={t.params.resetHint}
                   onChange={(v) => updateMetal('rustDesaturation', v)}
                 />
+              )}
+            </SectionCard>
+
+            <SectionCard title={t.params.emissiveSection} defaultOpen={false}>
+              <ToggleRow
+                label={t.params.emissiveEnabled}
+                checked={params.emissive.enabled}
+                onChange={(v) => updateEmissive('enabled', v)}
+              />
+              {params.emissive.enabled && (
+                <>
+                  <div className="space-y-1">
+                    <span className="text-xs text-slate-300 font-medium block">
+                      {t.params.emissiveMode}
+                    </span>
+                    <div className="grid grid-cols-2 gap-1 bg-[#0e1118] p-0.5 rounded border border-[#242a3a]">
+                      {(
+                        [
+                          { id: 'luminance', label: t.params.modeLuminance },
+                          { id: 'color_key', label: t.params.modeColorKey },
+                        ] as Array<{ id: EmissiveMode; label: string }>
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => updateEmissive('mode', m.id)}
+                          className={`py-1 px-1.5 rounded text-[10px] font-medium transition-colors cursor-pointer truncate ${
+                            params.emissive.mode === m.id
+                              ? 'bg-[#22293a] text-sky-300'
+                              : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {params.emissive.mode === 'luminance' ? (
+                    <SliderControl
+                      label={t.params.threshold}
+                      value={params.emissive.threshold}
+                      defaultValue={DEFAULT_PARAMS.emissive.threshold}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      resetHint={t.params.resetHint}
+                      onChange={(v) => updateEmissive('threshold', v)}
+                    />
+                  ) : (
+                    <>
+                      <ColorRow
+                        label={t.params.targetColor}
+                        value={params.emissive.targetColor}
+                        onChange={(hex) => updateEmissive('targetColor', hex)}
+                      />
+                      <SliderControl
+                        label={t.params.colorTolerance}
+                        value={params.emissive.colorTolerance}
+                        defaultValue={DEFAULT_PARAMS.emissive.colorTolerance}
+                        min={0.05}
+                        max={0.8}
+                        step={0.01}
+                        resetHint={t.params.resetHint}
+                        onChange={(v) => updateEmissive('colorTolerance', v)}
+                      />
+                    </>
+                  )}
+
+                  <SliderControl
+                    label={t.params.softness}
+                    value={params.emissive.softness}
+                    defaultValue={DEFAULT_PARAMS.emissive.softness}
+                    min={0.02}
+                    max={0.5}
+                    step={0.01}
+                    resetHint={t.params.resetHint}
+                    onChange={(v) => updateEmissive('softness', v)}
+                  />
+                  <ToggleRow
+                    label={t.params.useSourceColor}
+                    checked={params.emissive.useSourceColor}
+                    onChange={(v) => updateEmissive('useSourceColor', v)}
+                  />
+                  {!params.emissive.useSourceColor && (
+                    <ColorRow
+                      label={t.params.emissiveTint}
+                      value={params.emissive.tintColor}
+                      onChange={(hex) => updateEmissive('tintColor', hex)}
+                    />
+                  )}
+                  <SliderControl
+                    label={t.params.emissiveIntensity}
+                    value={params.emissive.intensity}
+                    defaultValue={DEFAULT_PARAMS.emissive.intensity}
+                    min={0}
+                    max={5}
+                    step={0.1}
+                    resetHint={t.params.resetHint}
+                    onChange={(v) => updateEmissive('intensity', v)}
+                  />
+                </>
               )}
             </SectionCard>
           </>

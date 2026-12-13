@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { Download, Maximize2 } from 'lucide-react';
 import { useI18n } from '../i18n/LanguageContext';
 import { rgbaToBlob, triggerDownload } from '../engine/exporters';
+import { encodeGray16PngBlob } from '../engine/png16';
 import type { GeneratedMaps, MapChannel } from '../engine/types';
 import { getBufferForChannel } from './MapInspector2D';
 
@@ -43,8 +44,10 @@ const MapGridCard: React.FC<MapCardProps> = ({
 
   const handleDownload = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    const buffer = getBufferForChannel(maps, channel);
-    const blob = await rgbaToBlob(buffer, maps.width, maps.height, 'png');
+    const blob =
+      channel === 'height' && maps.height16
+        ? await encodeGray16PngBlob(maps.height16, maps.width, maps.height)
+        : await rgbaToBlob(getBufferForChannel(maps, channel), maps.width, maps.height, 'png');
     const clean = materialName.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '_') || 'material';
     triggerDownload(blob, `${clean}_${channel}.png`);
   };
@@ -108,6 +111,7 @@ export const MapGrid2D: React.FC<MapGrid2DProps> = ({
     { channel: 'ao', label: t.maps.ao },
     { channel: 'curvature', label: t.maps.curvature },
     { channel: 'orm', label: 'ORM', subtitle: t.maps.ormHint },
+    { channel: 'emissive', label: t.maps.emissive },
   ];
 
   return (
