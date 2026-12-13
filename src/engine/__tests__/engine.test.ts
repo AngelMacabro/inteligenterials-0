@@ -21,6 +21,7 @@ import {
 } from '../presets';
 import {
   generateBlenderScript,
+  generateGodotRotatedShader,
   generateGodotTres,
   sanitizeMaterialName,
 } from '../exporters';
@@ -715,6 +716,25 @@ describe('Smart PBR Processing Engine', () => {
     });
     expect(Math.abs(yTiled.lum[16] - yTiled.lum[(h - 1) * w + 16])).toBeLessThan(0.05);
     expect(Math.abs(yTiled.lum[16 * w + 0] - yTiled.lum[16 * w + (w - 1)])).toBeGreaterThan(0.25);
+
+    // 4. Free-angle rotationAngle=90 matches rotation90=90, and rotationAngle=45 wraps toroidally with no black corners
+    const freeRot90 = runPreprocessStage(hRamp, w, h, {
+      ...DEFAULT_PARAMS.preprocess,
+      seamlessEnabled: false,
+      delightStrength: 0,
+      rotation90: 0,
+      rotationAngle: 90,
+    });
+    expect(Math.abs(freeRot90.lum[2 * w + 16] - freeRot90.lum[(h - 3) * w + 16])).toBeGreaterThan(0.6);
+
+    const freeRot45 = runPreprocessStage(hRamp, w, h, {
+      ...DEFAULT_PARAMS.preprocess,
+      seamlessEnabled: false,
+      delightStrength: 0,
+      rotationAngle: 45,
+    });
+    expect(freeRot45.lum[0]).toBeGreaterThan(0.05);
+    expect(freeRot45.lum[(h - 1) * w + (w - 1)]).toBeGreaterThan(0.05);
   });
 
   it('produces >8-bit height16 precision and extracts emissive glow by luminance and color key', () => {
@@ -1000,6 +1020,29 @@ describe('Exporters & Preset Serialization', () => {
     expect(meshPy).toContain('MESH_GEOMETRY_MASKING = True');
     expect(meshPy).toContain('ShaderNodeNewGeometry');
     expect(meshPy).toContain('Pointiness');
+
+    const rotPy = generateBlenderScript('Rotated Brick', {
+      ext: 'png',
+      includeHeight: true,
+      includeAo: true,
+      uvRotationDeg: 45,
+    });
+    expect(rotPy).toContain('UV_ROTATION_DEG = 45.00');
+    expect(rotPy).toContain('UV_Rotation_Deg');
+    expect(rotPy).toContain('RADIANS');
+    expect(rotPy).toContain('mapping.inputs["Rotation"]');
+
+    const rotGdShader = generateGodotRotatedShader('Rotated Brick', {
+      ext: 'png',
+      useOrm: true,
+      includeHeight: true,
+      uvScaleU: 2,
+      uvScaleV: 2,
+      uvRotationDeg: 45,
+    });
+    expect(rotGdShader).toContain('shader_type spatial;');
+    expect(rotGdShader).toContain('uv_rotation_deg = 45.00');
+    expect(rotGdShader).toContain('rotate_uv');
   });
 
   it('analyzes mesh proportions/UV density and bakes UV attributes to drive mesh-aware Smart Layers', () => {

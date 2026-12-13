@@ -77,6 +77,7 @@ const StudioWorkspace: React.FC = () => {
   const [customMesh, setCustomMesh] = useState<LoadedMeshBundle | null>(null);
   const [uvRepeatU, setUvRepeatU] = useState<number>(1);
   const [uvRepeatV, setUvRepeatV] = useState<number>(1);
+  const [uvRotationDeg, setUvRotationDeg] = useState<number>(0);
 
   const [aiDepth, setAiDepth] = useState<AiDepthInput | null>(null);
   const [aiPreprocessSig, setAiPreprocessSig] = useState<string | null>(null);
@@ -350,7 +351,7 @@ const StudioWorkspace: React.FC = () => {
 
   const preprocessGeoSig = useMemo(() => {
     const p = params.preprocess;
-    return `${p.rotation90}_${p.flipX}_${p.flipY}_${p.cylindricalUnwrap.toFixed(3)}_${p.helicalShear.toFixed(3)}_${p.seamlessEnabled}_${p.seamlessMode}_${p.seamlessAxis}_${p.seamlessBlend.toFixed(3)}`;
+    return `${p.rotation90}_${(p.rotationAngle ?? 0).toFixed(2)}_${p.flipX}_${p.flipY}_${p.cylindricalUnwrap.toFixed(3)}_${p.helicalShear.toFixed(3)}_${p.seamlessEnabled}_${p.seamlessMode}_${p.seamlessAxis}_${p.seamlessBlend.toFixed(3)}`;
   }, [params.preprocess]);
 
   const handleEstimateAiDepth = useCallback(async () => {
@@ -795,8 +796,10 @@ const StudioWorkspace: React.FC = () => {
                 meshAnalysis={customMesh?.analysis ?? null}
                 uvRepeatU={uvRepeatU}
                 uvRepeatV={uvRepeatV}
+                uvRotationDeg={uvRotationDeg}
                 onUvRepeatUChange={setUvRepeatU}
                 onUvRepeatVChange={setUvRepeatV}
+                onUvRotationDegChange={setUvRotationDeg}
                 onMeshTypeChange={setMeshType}
                 onTriggerMeshUpload={() => meshFileInputRef.current?.click()}
                 onClearCustomMesh={handleClearCustomMesh}
@@ -841,6 +844,7 @@ const StudioWorkspace: React.FC = () => {
         defaultNormalFormat={params.normal.format}
         defaultUvScaleU={uvRepeatU}
         defaultUvScaleV={uvRepeatV}
+        defaultUvRotationDeg={uvRotationDeg}
         meshAnalysis={customMesh?.analysis ?? null}
         onExport={handleExportBundle}
       />

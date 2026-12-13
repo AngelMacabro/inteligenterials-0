@@ -3,6 +3,7 @@ import type { MaterialParams, MaterialPreset } from './types';
 export const DEFAULT_PARAMS: MaterialParams = {
   preprocess: {
     rotation90: 0,
+    rotationAngle: 0,
     flipX: false,
     flipY: false,
     cylindricalUnwrap: 0,

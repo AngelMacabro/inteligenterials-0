@@ -254,9 +254,15 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     <button
                       key={deg}
                       type="button"
-                      onClick={() => updatePre('rotation90', deg)}
+                      onClick={() =>
+                        onChange((p) => ({
+                          ...p,
+                          preprocess: { ...p.preprocess, rotation90: deg, rotationAngle: 0 },
+                        }))
+                      }
                       className={`py-1 rounded text-[10px] font-mono font-medium transition-colors cursor-pointer ${
-                        params.preprocess.rotation90 === deg
+                        params.preprocess.rotation90 === deg &&
+                        Math.abs(params.preprocess.rotationAngle ?? 0) < 0.5
                           ? 'bg-[#22293a] text-sky-300'
                           : 'text-slate-400 hover:text-slate-200'
                       }`}
@@ -266,6 +272,18 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   ))}
                 </div>
               </div>
+              <SliderControl
+                label={t.params.rotationAngle}
+                value={params.preprocess.rotationAngle ?? 0}
+                defaultValue={DEFAULT_PARAMS.preprocess.rotationAngle}
+                min={-180}
+                max={180}
+                step={1}
+                decimals={0}
+                unit="°"
+                resetHint={t.params.resetHint}
+                onChange={(v) => updatePre('rotationAngle', v)}
+              />
               <ToggleRow
                 label={t.params.flipX}
                 checked={params.preprocess.flipX}

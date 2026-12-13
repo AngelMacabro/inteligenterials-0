@@ -7,6 +7,7 @@ export type EmissiveMode = 'luminance' | 'color_key';
 
 export interface PreprocessParams {
   rotation90: 0 | 90 | 180 | 270;
+  rotationAngle: number;
   flipX: boolean;
   flipY: boolean;
   cylindricalUnwrap: number;
@@ -249,6 +250,7 @@ export interface ExportOptions {
   blenderMacroAntiTile: boolean;
   uvScaleU: number;
   uvScaleV: number;
+  uvRotationDeg: number;
   blenderHelicalTwist: number;
   materialSheen: number;
   blenderAutoFitMesh: boolean;

@@ -151,6 +151,89 @@ export function generateGodotTres(materialName: string, options: GodotTresOption
   return lines.join('\n');
 }
 
+/**
+ * Generates a Godot 4 Spatial Shader (.gdshader) supporting non-destructive UV rotation,
+ * anisotropic UV scale, ORM or separate maps, normal strength, emission, and alpha scissor.
+ */
+export function generateGodotRotatedShader(
+  materialName: string,
+  options: GodotTresOptions & { uvRotationDeg: number }
+): string {
+  const safeName = sanitizeMaterialName(materialName);
+  const uvScaleU = options.uvScaleU ?? options.uvScale ?? 1.0;
+  const uvScaleV = options.uvScaleV ?? options.uvScale ?? 1.0;
+  const normalScale = options.normalScale ?? 1.0;
+  const rotDeg = ((options.uvRotationDeg % 360) + 360) % 360;
+  const includeAo = options.includeAo ?? true;
+  const eEnergy = Math.max(0, options.emissiveIntensity ?? 1.5);
+
+  const lines: string[] = [
+    `// Inteligenterials Smart PBR Shader for Godot 4 (${safeName})`,
+    'shader_type spatial;',
+    'render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;',
+    '',
+    `uniform vec2 uv_scale = vec2(${uvScaleU.toFixed(3)}, ${uvScaleV.toFixed(3)});`,
+    `uniform float uv_rotation_deg = ${rotDeg.toFixed(2)};`,
+    `uniform float normal_strength : hint_range(0.0, 4.0) = ${normalScale.toFixed(2)};`,
+    'uniform sampler2D texture_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;',
+    'uniform sampler2D texture_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;',
+  ];
+
+  if (options.useOrm) {
+    lines.push('uniform sampler2D texture_orm : filter_linear_mipmap_anisotropic, repeat_enable;');
+  } else {
+    lines.push('uniform sampler2D texture_roughness : filter_linear_mipmap_anisotropic, repeat_enable;');
+    lines.push('uniform sampler2D texture_metallic : filter_linear_mipmap_anisotropic, repeat_enable;');
+    if (includeAo) {
+      lines.push('uniform sampler2D texture_ao : filter_linear_mipmap_anisotropic, repeat_enable;');
+    }
+  }
+
+  if (options.includeEmissive) {
+    lines.push('uniform sampler2D texture_emissive : source_color, filter_linear_mipmap_anisotropic, repeat_enable;');
+    lines.push(`uniform float emission_energy = ${eEnergy.toFixed(2)};`);
+  }
+
+  lines.push('');
+  lines.push('vec2 rotate_uv(vec2 uv, vec2 scale, float deg) {');
+  lines.push('    vec2 scaled = uv * scale - vec2(0.5);');
+  lines.push('    float rad = radians(deg);');
+  lines.push('    float c = cos(rad);');
+  lines.push('    float s = sin(rad);');
+  lines.push('    return vec2(scaled.x * c - scaled.y * s, scaled.x * s + scaled.y * c) + vec2(0.5);');
+  lines.push('}');
+  lines.push('');
+  lines.push('void fragment() {');
+  lines.push('    vec2 r_uv = rotate_uv(UV, uv_scale, uv_rotation_deg);');
+  lines.push('    vec4 alb = texture(texture_albedo, r_uv);');
+  lines.push('    ALBEDO = alb.rgb;');
+  if (options.hasAlpha) {
+    lines.push('    ALPHA = alb.a;');
+    lines.push('    ALPHA_SCISSOR_THRESHOLD = 0.5;');
+  }
+  lines.push('    NORMAL_MAP = texture(texture_normal, r_uv).rgb;');
+  lines.push('    NORMAL_MAP_DEPTH = normal_strength;');
+  if (options.useOrm) {
+    lines.push('    vec3 orm = texture(texture_orm, r_uv).rgb;');
+    lines.push('    AO = orm.r;');
+    lines.push('    ROUGHNESS = orm.g;');
+    lines.push('    METALLIC = orm.b;');
+  } else {
+    lines.push('    ROUGHNESS = texture(texture_roughness, r_uv).r;');
+    lines.push('    METALLIC = texture(texture_metallic, r_uv).r;');
+    if (includeAo) {
+      lines.push('    AO = texture(texture_ao, r_uv).r;');
+    }
+  }
+  if (options.includeEmissive) {
+    lines.push('    EMISSION = texture(texture_emissive, r_uv).rgb * emission_energy;');
+  }
+  lines.push('}');
+  lines.push('');
+
+  return lines.join('\n');
+}
+
 export interface BlenderScriptOptions {
   ext: 'png' | 'webp';
   includeHeight: boolean;
@@ -165,6 +248,7 @@ export interface BlenderScriptOptions {
   macroAntiTile?: boolean;
   uvScaleU?: number;
   uvScaleV?: number;
+  uvRotationDeg?: number;
   helicalTwist?: number;
   sheen?: number;
   autoFitMesh?: boolean;
@@ -189,6 +273,7 @@ export function generateBlenderScript(
   const macroAntiTile = options.macroAntiTile ?? true;
   const uvScaleU = Math.max(0.05, options.uvScaleU ?? 1.0);
   const uvScaleV = Math.max(0.05, options.uvScaleV ?? 1.0);
+  const uvRotationDeg = options.uvRotationDeg ?? 0.0;
   const helicalTwist = options.helicalTwist ?? 0.0;
   const sheen = Math.max(0, Math.min(1, options.sheen ?? 0.0));
   const includeEmissive = Boolean(options.includeEmissive);
@@ -230,6 +315,7 @@ EMISSION_STRENGTH = ${emissionStrength.toFixed(3)}
 HAS_ALPHA = ${options.hasAlpha ? 'True' : 'False'}
 UV_SCALE_U = ${uvScaleU.toFixed(3)}
 UV_SCALE_V = ${uvScaleV.toFixed(3)}
+UV_ROTATION_DEG = ${uvRotationDeg.toFixed(2)}
 HELICAL_TWIST = ${helicalTwist.toFixed(3)}
 MATERIAL_SHEEN = ${sheen.toFixed(3)}
 AUTO_FIT_ACTIVE_MESH = ${autoFitMesh ? 'True' : 'False'}
@@ -525,6 +611,25 @@ def build_material():
         val_emissive.location = (-1520, -560)
         val_emissive.parent = ctrl_frame
 
+    val_rot_deg = nodes.new(type="ShaderNodeValue")
+    val_rot_deg.label = "UV_Rotation_Deg"
+    val_rot_deg.outputs[0].default_value = UV_ROTATION_DEG
+    val_rot_deg.location = (-1520, -680)
+    val_rot_deg.parent = ctrl_frame
+
+    rot_rad = nodes.new(type="ShaderNodeMath")
+    rot_rad.operation = "RADIANS"
+    rot_rad.label = "Deg -> Rad"
+    rot_rad.location = (-1300, -680)
+    rot_rad.parent = ctrl_frame
+    links.new(val_rot_deg.outputs[0], rot_rad.inputs[0])
+
+    rot_vec = nodes.new(type="ShaderNodeCombineXYZ")
+    rot_vec.label = "UV_Rotation_Vec"
+    rot_vec.location = (-1120, -680)
+    rot_vec.parent = ctrl_frame
+    links.new(rot_rad.outputs[0], rot_vec.inputs["Z"])
+
     safe_tile = nodes.new(type="ShaderNodeMath")
     safe_tile.operation = "MAXIMUM"
     safe_tile.location = (-1300, 260)
@@ -567,6 +672,7 @@ def build_material():
 
     mapping = nodes.new(type="ShaderNodeMapping")
     mapping.location = (-540, -120)
+    links.new(rot_vec.outputs["Vector"], mapping.inputs["Rotation"])
 
     if PROJECTION_MODE == "box":
         links.new(tex_coord.outputs["Object"], mapping.inputs["Vector"])
@@ -889,42 +995,46 @@ function buildExportGeometry(
   return geo;
 }
 
+export interface GlbUvTransform {
+  scaleU: number;
+  scaleV: number;
+  rotationDeg: number;
+}
+
 export async function generateGlbBlob(
   materialName: string,
   maps: GeneratedMaps,
   meshType: PreviewMeshType = 'sphere',
   emissiveIntensity = 1.0,
-  customGeometry?: THREE.BufferGeometry | null
+  customGeometry?: THREE.BufferGeometry | null,
+  uvTransform?: GlbUvTransform
 ): Promise<Blob> {
   const safeName = sanitizeMaterialName(materialName);
   const w = maps.width;
   const h = maps.height;
 
-  const albedoTex = new THREE.CanvasTexture(rgbaToCanvas(maps.albedo, w, h));
-  albedoTex.colorSpace = THREE.SRGBColorSpace;
-  albedoTex.wrapS = THREE.RepeatWrapping;
-  albedoTex.wrapT = THREE.RepeatWrapping;
-  albedoTex.needsUpdate = true;
+  const repU = uvTransform?.scaleU ?? 1;
+  const repV = uvTransform?.scaleV ?? 1;
+  const rotRad = ((uvTransform?.rotationDeg ?? 0) * Math.PI) / 180;
 
-  const normalTex = new THREE.CanvasTexture(rgbaToCanvas(maps.normal, w, h));
-  normalTex.colorSpace = THREE.NoColorSpace;
-  normalTex.wrapS = THREE.RepeatWrapping;
-  normalTex.wrapT = THREE.RepeatWrapping;
-  normalTex.needsUpdate = true;
+  const configureTex = (tex: THREE.CanvasTexture, srgb: boolean) => {
+    tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repU, repV);
+    tex.center.set(0.5, 0.5);
+    tex.rotation = rotRad;
+    tex.needsUpdate = true;
+    return tex;
+  };
 
-  const ormTex = new THREE.CanvasTexture(rgbaToCanvas(maps.orm, w, h));
-  ormTex.colorSpace = THREE.NoColorSpace;
-  ormTex.wrapS = THREE.RepeatWrapping;
-  ormTex.wrapT = THREE.RepeatWrapping;
-  ormTex.needsUpdate = true;
+  const albedoTex = configureTex(new THREE.CanvasTexture(rgbaToCanvas(maps.albedo, w, h)), true);
+  const normalTex = configureTex(new THREE.CanvasTexture(rgbaToCanvas(maps.normal, w, h)), false);
+  const ormTex = configureTex(new THREE.CanvasTexture(rgbaToCanvas(maps.orm, w, h)), false);
 
   let emissiveTex: THREE.CanvasTexture | null = null;
   if (maps.hasEmissive && maps.emissive) {
-    emissiveTex = new THREE.CanvasTexture(rgbaToCanvas(maps.emissive, w, h));
-    emissiveTex.colorSpace = THREE.SRGBColorSpace;
-    emissiveTex.wrapS = THREE.RepeatWrapping;
-    emissiveTex.wrapT = THREE.RepeatWrapping;
-    emissiveTex.needsUpdate = true;
+    emissiveTex = configureTex(new THREE.CanvasTexture(rgbaToCanvas(maps.emissive, w, h)), true);
   }
 
   const material = new THREE.MeshStandardMaterial({
@@ -1007,13 +1117,20 @@ export async function exportBundle(
   const safeName = sanitizeMaterialName(options.materialName);
   const ext = options.format;
 
+  const uvTransform: GlbUvTransform = {
+    scaleU: options.uvScaleU,
+    scaleV: options.uvScaleV,
+    rotationDeg: options.uvRotationDeg ?? 0,
+  };
+
   if (bundleType === 'glb') {
     const glb = await generateGlbBlob(
       safeName,
       maps,
       meshType,
       params.emissive.intensity,
-      customGeometry
+      customGeometry,
+      uvTransform
     );
     triggerDownload(glb, `${safeName}.glb`);
     return;
@@ -1059,6 +1176,7 @@ export async function exportBundle(
           format: ext,
           heightBitDepth: use16BitHeight ? 16 : 8,
           hasEmissive: includeEmissive,
+          uvRotationDeg: options.uvRotationDeg ?? 0,
           normalConvention: options.normalFormat,
           ormChannels: { r: 'ao', g: 'roughness', b: 'metallic' },
           params,
@@ -1101,6 +1219,21 @@ export async function exportBundle(
       sheen: options.materialSheen,
     });
     zip.file(`${safeName}.tres`, tres);
+    if (Math.abs((options.uvRotationDeg ?? 0) % 360) > 0.01) {
+      const shaderSrc = generateGodotRotatedShader(safeName, {
+        ext,
+        useOrm: options.godotUseOrm,
+        includeHeight: options.includeMaps.height,
+        includeAo: options.includeMaps.ao,
+        includeEmissive,
+        emissiveIntensity: params.emissive.intensity,
+        hasAlpha: Boolean(maps.hasAlpha),
+        uvScaleU: options.uvScaleU,
+        uvScaleV: options.uvScaleV,
+        uvRotationDeg: options.uvRotationDeg ?? 0,
+      });
+      zip.file(`${safeName}_uv_rotate.gdshader`, shaderSrc);
+    }
   }
 
   const needsHeightForBlender =
@@ -1135,6 +1268,7 @@ export async function exportBundle(
       macroAntiTile: options.blenderMacroAntiTile,
       uvScaleU: options.uvScaleU,
       uvScaleV: options.uvScaleV,
+      uvRotationDeg: options.uvRotationDeg ?? 0,
       helicalTwist: options.blenderHelicalTwist,
       sheen: options.materialSheen,
       autoFitMesh: options.blenderAutoFitMesh,
@@ -1149,7 +1283,8 @@ export async function exportBundle(
       maps,
       meshType,
       params.emissive.intensity,
-      customGeometry
+      customGeometry,
+      uvTransform
     );
     zip.file(`${safeName}.glb`, glb);
   }

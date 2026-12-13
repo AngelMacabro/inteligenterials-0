@@ -30,6 +30,7 @@ interface ExportModalProps {
   defaultNormalFormat: NormalFormat;
   defaultUvScaleU: number;
   defaultUvScaleV: number;
+  defaultUvRotationDeg: number;
   meshAnalysis: MeshAnalysis | null;
   onExport: (bundleType: ExportBundleType, options: ExportOptions) => Promise<void>;
 }
@@ -41,6 +42,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   defaultNormalFormat,
   defaultUvScaleU,
   defaultUvScaleV,
+  defaultUvRotationDeg,
   meshAnalysis,
   onExport,
 }) => {
@@ -60,6 +62,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [blenderMeshMasking, setBlenderMeshMasking] = useState<boolean>(false);
   const [uvScaleU, setUvScaleU] = useState<number>(1.0);
   const [uvScaleV, setUvScaleV] = useState<number>(1.0);
+  const [uvRotationDeg, setUvRotationDeg] = useState<number>(0);
   const [blenderHelicalTwist, setBlenderHelicalTwist] = useState<number>(0.0);
   const [materialSheen, setMaterialSheen] = useState<number>(0.0);
   const [includeMaps, setIncludeMaps] = useState<ExportMapSelection>({
@@ -78,12 +81,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     if (!isOpen) return;
     setUvScaleU(defaultUvScaleU);
     setUvScaleV(defaultUvScaleV);
+    setUvRotationDeg(defaultUvRotationDeg);
     if (meshAnalysis) {
       setBlenderProjection(meshAnalysis.recommendedProjection);
       setBlenderAxis(meshAnalysis.recommendedAxis);
       setBlenderRealWorldScale(meshAnalysis.recommendedRealWorldScale);
     }
-  }, [isOpen, meshAnalysis, defaultUvScaleU, defaultUvScaleV]);
+  }, [isOpen, meshAnalysis, defaultUvScaleU, defaultUvScaleV, defaultUvRotationDeg]);
 
   if (!isOpen) return null;
 
@@ -112,6 +116,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         blenderMacroAntiTile,
         uvScaleU,
         uvScaleV,
+        uvRotationDeg,
         blenderHelicalTwist,
         materialSheen,
         blenderAutoFitMesh,
@@ -502,6 +507,29 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   onChange={(e) => setUvScaleV(parseFloat(e.target.value))}
                   className="w-full studio-slider"
                 />
+              </div>
+
+              <div className="space-y-1 sm:col-span-2">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-slate-300">{t.exportModal.uvRotationDeg}</span>
+                  <span className="font-mono text-sky-300 tabular-nums">
+                    {Math.round(uvRotationDeg)}°
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={360}
+                  step={1}
+                  value={uvRotationDeg}
+                  onChange={(e) => setUvRotationDeg(parseFloat(e.target.value))}
+                  className="w-full studio-slider"
+                />
+                {Math.abs(uvRotationDeg % 360) > 0.01 && (
+                  <p className="text-[10px] text-amber-300/90 leading-snug">
+                    {t.exportModal.uvRotationGodotHint}
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1 sm:col-span-2" title={t.exportModal.materialSheenHint}>

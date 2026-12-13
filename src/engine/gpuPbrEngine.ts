@@ -119,7 +119,7 @@ in vec2 vUv;
 uniform sampler2D uSource;
 uniform int uMode; // 0 = none/pre-processed, 1 = crossfade, 2 = mirror
 uniform int uAxis; // 0 = xy, 1 = y, 2 = x
-uniform int uRot90; // 0, 90, 180, 270
+uniform float uRotDeg;
 uniform int uFlipX;
 uniform int uFlipY;
 uniform float uHelicalShear;
@@ -131,9 +131,16 @@ vec2 mapOrientedUv(vec2 uv) {
   float sv = fract(uv.y + su * uHelicalShear);
   if (uFlipX == 1) su = 1.0 - su;
   if (uFlipY == 1) sv = 1.0 - sv;
-  if (uRot90 == 90) return vec2(sv, 1.0 - su);
-  if (uRot90 == 180) return vec2(1.0 - su, 1.0 - sv);
-  if (uRot90 == 270) return vec2(1.0 - sv, su);
+  if (abs(uRotDeg - 90.0) < 0.01) return vec2(sv, 1.0 - su);
+  if (abs(uRotDeg - 180.0) < 0.01) return vec2(1.0 - su, 1.0 - sv);
+  if (abs(uRotDeg - 270.0) < 0.01) return vec2(1.0 - sv, su);
+  if (abs(uRotDeg) > 0.001 && abs(uRotDeg - 360.0) > 0.001) {
+    float rad = radians(uRotDeg);
+    float c = cos(rad);
+    float s = sin(rad);
+    vec2 d = vec2(su - 0.5, sv - 0.5);
+    return fract(vec2(d.x * c + d.y * s + 0.5, -d.x * s + d.y * c + 0.5));
+  }
   return vec2(su, sv);
 }
 
@@ -899,7 +906,7 @@ export class GpuPbrEngine {
     const useUnwrap = (pPre.cylindricalUnwrap ?? 0) > 0.001;
     const useCpuPre = useQuilting || useUnwrap;
     const desiredUploadKey = useCpuPre
-      ? `${width}x${height}_${pPre.rotation90}_${pPre.flipX}_${pPre.flipY}_${pPre.cylindricalUnwrap.toFixed(3)}_${pPre.helicalShear.toFixed(3)}_${pPre.seamlessEnabled}_${pPre.seamlessMode}_${pPre.seamlessAxis}_${pPre.seamlessBlend.toFixed(3)}`
+      ? `${width}x${height}_${pPre.rotation90}_${(pPre.rotationAngle ?? 0).toFixed(2)}_${pPre.flipX}_${pPre.flipY}_${pPre.cylindricalUnwrap.toFixed(3)}_${pPre.helicalShear.toFixed(3)}_${pPre.seamlessEnabled}_${pPre.seamlessMode}_${pPre.seamlessAxis}_${pPre.seamlessBlend.toFixed(3)}`
       : 'raw';
     const needsSourceUpload =
       this.uploadedSourceRef !== sourceRgba ||
@@ -1024,9 +1031,10 @@ export class GpuPbrEngine {
       sMode = pPre.seamlessMode === 'mirror' ? 2 : 1;
     }
     const axisMap = { xy: 0, y: 1, x: 2 };
+    const totalDeg = ((((pPre.rotation90 ?? 0) + (pPre.rotationAngle ?? 0)) % 360) + 360) % 360;
     gl.uniform1i(gl.getUniformLocation(this.progSeamless, 'uMode'), sMode);
     gl.uniform1i(gl.getUniformLocation(this.progSeamless, 'uAxis'), axisMap[pPre.seamlessAxis ?? 'xy']);
-    gl.uniform1i(gl.getUniformLocation(this.progSeamless, 'uRot90'), useCpuPre ? 0 : pPre.rotation90 ?? 0);
+    gl.uniform1f(gl.getUniformLocation(this.progSeamless, 'uRotDeg'), useCpuPre ? 0 : totalDeg);
     gl.uniform1i(gl.getUniformLocation(this.progSeamless, 'uFlipX'), !useCpuPre && pPre.flipX ? 1 : 0);
     gl.uniform1i(gl.getUniformLocation(this.progSeamless, 'uFlipY'), !useCpuPre && pPre.flipY ? 1 : 0);
     gl.uniform1f(gl.getUniformLocation(this.progSeamless, 'uHelicalShear'), useCpuPre ? 0 : pPre.helicalShear ?? 0);

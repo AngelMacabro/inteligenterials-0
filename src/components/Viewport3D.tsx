@@ -23,8 +23,10 @@ interface Viewport3DProps {
   meshAnalysis: MeshAnalysis | null;
   uvRepeatU: number;
   uvRepeatV: number;
+  uvRotationDeg: number;
   onUvRepeatUChange: (u: number) => void;
   onUvRepeatVChange: (v: number) => void;
+  onUvRotationDegChange: (deg: number) => void;
   onMeshTypeChange: (m: PreviewMeshType) => void;
   onTriggerMeshUpload: () => void;
   onClearCustomMesh: () => void;
@@ -188,7 +190,8 @@ function createDataTexture(
   h: number,
   srgb: boolean,
   repeatU: number,
-  repeatV: number
+  repeatV: number,
+  rotDeg: number
 ): THREE.DataTexture {
   const data = new Uint8Array(buffer.length);
   data.set(buffer);
@@ -201,6 +204,8 @@ function createDataTexture(
   tex.magFilter = THREE.LinearFilter;
   tex.anisotropy = 8;
   tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  tex.center.set(0.5, 0.5);
+  tex.rotation = (rotDeg * Math.PI) / 180;
   tex.repeat.set(repeatU, repeatV);
   tex.needsUpdate = true;
   return tex;
@@ -210,10 +215,13 @@ function updateDataTexture(
   tex: THREE.DataTexture,
   buffer: Uint8ClampedArray,
   repeatU: number,
-  repeatV: number
+  repeatV: number,
+  rotDeg: number
 ): void {
   const target = tex.image.data as Uint8Array;
   target.set(buffer);
+  tex.center.set(0.5, 0.5);
+  tex.rotation = (rotDeg * Math.PI) / 180;
   tex.repeat.set(repeatU, repeatV);
   tex.needsUpdate = true;
 }
@@ -238,8 +246,10 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   meshAnalysis,
   uvRepeatU,
   uvRepeatV,
+  uvRotationDeg,
   onUvRepeatUChange,
   onUvRepeatVChange,
+  onUvRotationDegChange,
   onMeshTypeChange,
   onTriggerMeshUpload,
   onClearCustomMesh,
@@ -282,6 +292,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   uvRepeatURef.current = uvRepeatU;
   const uvRepeatVRef = useRef(uvRepeatV);
   uvRepeatVRef.current = uvRepeatV;
+  const uvRotRef = useRef(uvRotationDeg);
+  uvRotRef.current = uvRotationDeg;
   const normalFormatRef = useRef(normalFormat);
   normalFormatRef.current = normalFormat;
   const emissiveIntRef = useRef(emissiveIntensity);
@@ -291,6 +303,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     nextMaps: GeneratedMaps,
     repU: number,
     repV: number,
+    rotDeg: number,
     normFmt: NormalFormat,
     emissiveInt: number
   ) => {
@@ -303,13 +316,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       const nextSlots: TextureSlots = {
         width,
         height,
-        albedo: createDataTexture(nextMaps.albedo, width, height, true, repU, repV),
-        normal: createDataTexture(nextMaps.normal, width, height, false, repU, repV),
-        heightTex: createDataTexture(nextMaps.heightMap, width, height, false, repU, repV),
-        roughness: createDataTexture(nextMaps.roughness, width, height, false, repU, repV),
-        metallic: createDataTexture(nextMaps.metallic, width, height, false, repU, repV),
-        ao: createDataTexture(nextMaps.ao, width, height, false, repU, repV),
-        emissive: createDataTexture(nextMaps.emissive, width, height, true, repU, repV),
+        albedo: createDataTexture(nextMaps.albedo, width, height, true, repU, repV, rotDeg),
+        normal: createDataTexture(nextMaps.normal, width, height, false, repU, repV, rotDeg),
+        heightTex: createDataTexture(nextMaps.heightMap, width, height, false, repU, repV, rotDeg),
+        roughness: createDataTexture(nextMaps.roughness, width, height, false, repU, repV, rotDeg),
+        metallic: createDataTexture(nextMaps.metallic, width, height, false, repU, repV, rotDeg),
+        ao: createDataTexture(nextMaps.ao, width, height, false, repU, repV, rotDeg),
+        emissive: createDataTexture(nextMaps.emissive, width, height, true, repU, repV, rotDeg),
       };
       s.slots = nextSlots;
       s.material.map = nextSlots.albedo;
@@ -321,13 +334,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       s.material.emissiveMap = nextSlots.emissive;
       s.material.needsUpdate = true;
     } else {
-      updateDataTexture(s.slots.albedo, nextMaps.albedo, repU, repV);
-      updateDataTexture(s.slots.normal, nextMaps.normal, repU, repV);
-      updateDataTexture(s.slots.heightTex, nextMaps.heightMap, repU, repV);
-      updateDataTexture(s.slots.roughness, nextMaps.roughness, repU, repV);
-      updateDataTexture(s.slots.metallic, nextMaps.metallic, repU, repV);
-      updateDataTexture(s.slots.ao, nextMaps.ao, repU, repV);
-      updateDataTexture(s.slots.emissive, nextMaps.emissive, repU, repV);
+      updateDataTexture(s.slots.albedo, nextMaps.albedo, repU, repV, rotDeg);
+      updateDataTexture(s.slots.normal, nextMaps.normal, repU, repV, rotDeg);
+      updateDataTexture(s.slots.heightTex, nextMaps.heightMap, repU, repV, rotDeg);
+      updateDataTexture(s.slots.roughness, nextMaps.roughness, repU, repV, rotDeg);
+      updateDataTexture(s.slots.metallic, nextMaps.metallic, repU, repV, rotDeg);
+      updateDataTexture(s.slots.ao, nextMaps.ao, repU, repV, rotDeg);
+      updateDataTexture(s.slots.emissive, nextMaps.emissive, repU, repV, rotDeg);
     }
 
     s.material.emissive.setHex(nextMaps.hasEmissive ? 0xffffff : 0x000000);
@@ -430,6 +443,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         latestMapsRef.current,
         uvRepeatURef.current,
         uvRepeatVRef.current,
+        uvRotRef.current,
         normalFormatRef.current,
         emissiveIntRef.current
       );
@@ -615,8 +629,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   // Upload Generated Maps directly into GPU DataTextures
   useEffect(() => {
     if (!maps) return;
-    applyMapsToScene(maps, uvRepeatU, uvRepeatV, normalFormat, emissiveIntensity);
-  }, [maps, uvRepeatU, uvRepeatV, normalFormat, emissiveIntensity]);
+    applyMapsToScene(maps, uvRepeatU, uvRepeatV, uvRotationDeg, normalFormat, emissiveIntensity);
+  }, [maps, uvRepeatU, uvRepeatV, uvRotationDeg, normalFormat, emissiveIntensity]);
 
   const handleResetCamera = () => {
     const s = sceneRef.current;
@@ -876,6 +890,25 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
               </span>
             )}
           </div>
+
+          <div className="h-3.5 w-px bg-[#272e40]" />
+
+          <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
+            <span>{t.viewport.uvRotation}</span>
+            <input
+              type="range"
+              min={0}
+              max={360}
+              step={1}
+              value={uvRotationDeg}
+              onChange={(e) => onUvRotationDegChange(parseFloat(e.target.value))}
+              onDoubleClick={() => onUvRotationDegChange(0)}
+              className="w-16 studio-slider"
+            />
+            <span className="font-mono text-[10px] text-sky-300 w-7 text-right tabular-nums">
+              {Math.round(uvRotationDeg)}°
+            </span>
+          </label>
 
           <div className="h-3.5 w-px bg-[#272e40]" />
 

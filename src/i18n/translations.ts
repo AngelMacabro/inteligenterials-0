@@ -103,6 +103,7 @@ export interface TranslationDict {
   params: {
     orientationSection: string;
     rotation90: string;
+    rotationAngle: string;
     flipX: string;
     flipY: string;
     cylindricalUnwrap: string;
@@ -246,6 +247,7 @@ export interface TranslationDict {
     uvRepeat: string;
     uvRepeatU: string;
     uvRepeatV: string;
+    uvRotation: string;
     displacement: string;
     lightRotation: string;
     autoRotate: string;
@@ -288,6 +290,8 @@ export interface TranslationDict {
     blenderAntiTileHint: string;
     uvScaleU: string;
     uvScaleV: string;
+    uvRotationDeg: string;
+    uvRotationGodotHint: string;
     blenderTwist: string;
     materialSheen: string;
     materialSheenHint: string;
@@ -470,6 +474,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     params: {
       orientationSection: 'Orientación y Des-curvado Tubular',
       rotation90: 'Rotación Base (Pre-Normal)',
+      rotationAngle: 'Ángulo Libre (Pre-Normal)',
       flipX: 'Voltear Horizontal (X)',
       flipY: 'Voltear Vertical (Y)',
       cylindricalUnwrap: 'Des-curvado Cilíndrico',
@@ -613,6 +618,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       uvRepeat: 'Repetición UV',
       uvRepeatU: 'U',
       uvRepeatV: 'V',
+      uvRotation: 'Rot. UV',
       displacement: 'Desplazamiento',
       lightRotation: 'Rotación Luz',
       autoRotate: 'Auto-Rotar',
@@ -655,6 +661,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       blenderAntiTileHint: 'Modula sutilmente Albedo y Roughness en Object Space para romper repeticiones en grandes superficies.',
       uvScaleU: 'Repetición Radial (U)',
       uvScaleV: 'Repetición Longitudinal (V)',
+      uvRotationDeg: 'Rotación UV (No destructiva)',
+      uvRotationGodotHint: 'En Godot 4 se incluirá un .gdshader listo para rotar UVs sin pérdida; para StandardMaterial3D usa Rotación Pre-Normal en Adaptar.',
       blenderTwist: 'Torsión Helicoidal (Twist)',
       materialSheen: 'Brillo de Fibras / Pelusa (Sheen)',
       materialSheenHint: 'Añade reflejo rasante tipo tela o cuerda de cáñamo en Blender y Godot.',
@@ -835,6 +843,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
     params: {
       orientationSection: 'Orientation & Tubular Unwrap',
       rotation90: 'Base Rotation (Pre-Normal)',
+      rotationAngle: 'Free Angle (Pre-Normal)',
       flipX: 'Flip Horizontal (X)',
       flipY: 'Flip Vertical (Y)',
       cylindricalUnwrap: 'Cylindrical Unwrap',
@@ -978,6 +987,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       uvRepeat: 'UV Repeat',
       uvRepeatU: 'U',
       uvRepeatV: 'V',
+      uvRotation: 'UV Rot',
       displacement: 'Displacement',
       lightRotation: 'Light Rotation',
       autoRotate: 'Auto-Rotate',
@@ -1020,6 +1030,8 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       blenderAntiTileHint: 'Subtly varies Albedo and Roughness in Object Space to break visible repetition on large surfaces.',
       uvScaleU: 'Radial Repeat (U)',
       uvScaleV: 'Length Repeat (V)',
+      uvRotationDeg: 'UV Rotation (Non-destructive)',
+      uvRotationGodotHint: 'Godot 4 export will include a ready-to-use .gdshader for lossless UV rotation; for StandardMaterial3D use Pre-Normal rotation in Adapt.',
       blenderTwist: 'Helical Twist',
       materialSheen: 'Fiber Sheen / Fuzz',
       materialSheenHint: 'Adds grazing-angle fiber sheen for rope, cloth, and hemp in Blender & Godot.',

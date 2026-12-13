@@ -207,14 +207,24 @@ export function runPreprocessStage(
     rawRgb[idx3 + 2] = sourceRgba[idx4 + 2] / 255;
   }
 
-  // Step 1a: Pre-Normal Orientation, Cylindrical Unwrap & Helical Shear
-  const rot90 = params.rotation90 ?? 0;
+  // Step 1a: Pre-Normal Orientation (90° snaps + free-angle toroidal rotation), Cylindrical Unwrap & Helical Shear
+  const rawDeg = (params.rotation90 ?? 0) + (params.rotationAngle ?? 0);
+  const totalDeg = ((rawDeg % 360) + 360) % 360;
+  const isOrtho0 = Math.abs(totalDeg) < 0.001 || Math.abs(totalDeg - 360) < 0.001;
+  const isOrtho90 = Math.abs(totalDeg - 90) < 0.001;
+  const isOrtho180 = Math.abs(totalDeg - 180) < 0.001;
+  const isOrtho270 = Math.abs(totalDeg - 270) < 0.001;
+  const isArbitraryRot = !(isOrtho0 || isOrtho90 || isOrtho180 || isOrtho270);
+  const rotRad = (totalDeg * Math.PI) / 180;
+  const cosA = Math.cos(rotRad);
+  const sinA = Math.sin(rotRad);
+
   const flipX = Boolean(params.flipX);
   const flipY = Boolean(params.flipY);
   const unwrap = clamp01(params.cylindricalUnwrap ?? 0);
   const shear = params.helicalShear ?? 0;
   const needsGeoRemap =
-    rot90 !== 0 || flipX || flipY || unwrap > 0.001 || Math.abs(shear) > 0.001;
+    !isOrtho0 || flipX || flipY || unwrap > 0.001 || Math.abs(shear) > 0.001;
 
   let orientedRgb = rawRgb;
   if (needsGeoRemap) {
@@ -239,25 +249,50 @@ export function runPreprocessStage(
 
         let rx = su;
         let ry = sv;
-        if (rot90 === 90) {
+        if (isOrtho90) {
           rx = sv;
           ry = 1 - su;
-        } else if (rot90 === 180) {
+        } else if (isOrtho180) {
           rx = 1 - su;
           ry = 1 - sv;
-        } else if (rot90 === 270) {
+        } else if (isOrtho270) {
           rx = 1 - sv;
           ry = su;
+        } else if (isArbitraryRot) {
+          const dx = su - 0.5;
+          const dy = sv - 0.5;
+          rx = (((dx * cosA + dy * sinA + 0.5) % 1) + 1) % 1;
+          ry = (((-dx * sinA + dy * cosA + 0.5) % 1) + 1) % 1;
         }
 
-        const fx = Math.max(0, Math.min(w - 1, rx * w - 0.5));
-        const fy = Math.max(0, Math.min(h - 1, ry * h - 0.5));
-        const x0 = Math.floor(fx);
-        const y0 = Math.floor(fy);
-        const x1 = Math.min(w - 1, x0 + 1);
-        const y1 = Math.min(h - 1, y0 + 1);
-        const tx = fx - x0;
-        const ty = fy - y0;
+        let x0: number;
+        let y0: number;
+        let x1: number;
+        let y1: number;
+        let tx: number;
+        let ty: number;
+
+        if (isArbitraryRot) {
+          const fx = rx * w - 0.5;
+          const fy = ry * h - 0.5;
+          const fxFloor = Math.floor(fx);
+          const fyFloor = Math.floor(fy);
+          tx = fx - fxFloor;
+          ty = fy - fyFloor;
+          x0 = wrapIndex(fxFloor, w);
+          y0 = wrapIndex(fyFloor, h);
+          x1 = wrapIndex(fxFloor + 1, w);
+          y1 = wrapIndex(fyFloor + 1, h);
+        } else {
+          const fx = Math.max(0, Math.min(w - 1, rx * w - 0.5));
+          const fy = Math.max(0, Math.min(h - 1, ry * h - 0.5));
+          x0 = Math.floor(fx);
+          y0 = Math.floor(fy);
+          x1 = Math.min(w - 1, x0 + 1);
+          y1 = Math.min(h - 1, y0 + 1);
+          tx = fx - x0;
+          ty = fy - y0;
+        }
 
         const i00 = (y0 * w + x0) * 3;
         const i10 = (y0 * w + x1) * 3;
