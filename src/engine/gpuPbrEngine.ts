@@ -263,11 +263,13 @@ in vec2 vUv;
 uniform sampler2D uSmoothedHeight;
 uniform sampler2D uBroadHeight;
 uniform sampler2D uAiDepthTex;
+uniform sampler2D uAiBroadTex;
 uniform int uUseAiDepth;
 uniform int uHeightInvert;
 uniform float uDetailBalance;
 uniform float uAiDepthBlend;
 uniform float uAiDetailPreserve;
+uniform float uAiFlatness;
 uniform float uHeightContrast;
 uniform float uHeightBrightness;
 out vec4 outColor;
@@ -280,6 +282,11 @@ void main() {
 
   if (uUseAiDepth == 1 && uAiDepthBlend > 0.001) {
     float aiVal = texture(uAiDepthTex, vUv).r;
+    if (uAiFlatness > 0.001) {
+      float aiBr = texture(uAiBroadTex, vUv).r;
+      float leveled = clamp(0.5 + (aiVal - aiBr) * 1.45, 0.0, 1.0);
+      aiVal = mix(aiVal, leveled, uAiFlatness);
+    }
     if (uHeightInvert == 1) aiVal = 1.0 - aiVal;
     float aiFused = clamp(aiVal + fineDetail * uAiDetailPreserve, 0.0, 1.0);
     balanced = mix(balanced, aiFused, uAiDepthBlend);
@@ -1023,15 +1030,27 @@ export class GpuPbrEngine {
     this.runBlur(rawHeightTex, this.fboMed, size, hBlurR, 2);
     this.runBlur(rawHeightTex, this.fboLarge, size, broadR, 2);
 
+    const aiFlatness = params.height.aiFlatness ?? 0;
+    const useAiBroad = Boolean(aiDepth && aiFlatness > 0.001);
+    if (useAiBroad) {
+      this.runBlur(this.aiDepthTex, this.fboCurv, size, Math.max(4, Math.round(size / 10)), 2);
+    }
+
     gl.useProgram(this.progHeightShape);
     this.bindTex(0, this.fboMed.textures[0], gl.getUniformLocation(this.progHeightShape, 'uSmoothedHeight'));
     this.bindTex(1, this.fboLarge.textures[0], gl.getUniformLocation(this.progHeightShape, 'uBroadHeight'));
     this.bindTex(2, this.aiDepthTex, gl.getUniformLocation(this.progHeightShape, 'uAiDepthTex'));
+    this.bindTex(
+      3,
+      useAiBroad ? this.fboCurv.textures[0] : this.aiDepthTex,
+      gl.getUniformLocation(this.progHeightShape, 'uAiBroadTex')
+    );
     gl.uniform1i(gl.getUniformLocation(this.progHeightShape, 'uUseAiDepth'), aiDepth ? 1 : 0);
     gl.uniform1i(gl.getUniformLocation(this.progHeightShape, 'uHeightInvert'), params.height.invert ? 1 : 0);
     gl.uniform1f(gl.getUniformLocation(this.progHeightShape, 'uDetailBalance'), params.height.detailBalance);
     gl.uniform1f(gl.getUniformLocation(this.progHeightShape, 'uAiDepthBlend'), params.height.aiDepthBlend);
     gl.uniform1f(gl.getUniformLocation(this.progHeightShape, 'uAiDetailPreserve'), params.height.aiDetailPreserve);
+    gl.uniform1f(gl.getUniformLocation(this.progHeightShape, 'uAiFlatness'), aiFlatness);
     gl.uniform1f(gl.getUniformLocation(this.progHeightShape, 'uHeightContrast'), params.height.contrast);
     gl.uniform1f(gl.getUniformLocation(this.progHeightShape, 'uHeightBrightness'), params.height.brightness);
     this.drawQuad(this.fboHeightShaped, size);

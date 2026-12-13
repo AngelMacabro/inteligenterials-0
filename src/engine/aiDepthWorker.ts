@@ -1,8 +1,13 @@
 import { env, pipeline, RawImage } from '@huggingface/transformers';
 import {
   buildToroidalPaddedRgba,
+  detrendDepthField,
   extractCroppedNormalizedDepth,
+  fuseDualPassSeamlessDepth,
+  normalizeDepthField,
+  shiftRgbaToroidal,
 } from './aiDepthUtils';
+import type { SeamlessAxis } from './types';
 
 export interface AiDepthRequest {
   type: 'estimate';
@@ -11,6 +16,7 @@ export interface AiDepthRequest {
   height: number;
   buffer: ArrayBuffer;
   seamless: boolean;
+  seamlessAxis: SeamlessAxis;
 }
 
 export type AiDepthResponse =
@@ -124,6 +130,34 @@ const ctx = self as unknown as {
   postMessage: (msg: AiDepthResponse, transfer?: Transferable[]) => void;
 };
 
+async function runSinglePass(
+  estimator: DepthEstimator,
+  rgba: Uint8ClampedArray,
+  w: number,
+  h: number,
+  padRatio: number
+): Promise<Float32Array> {
+  const padResult =
+    padRatio > 0
+      ? buildToroidalPaddedRgba(rgba, w, h, padRatio)
+      : { data: rgba, width: w, height: h, padX: 0, padY: 0 };
+
+  const rawImg = new RawImage(padResult.data, padResult.width, padResult.height, 4);
+  const output = await estimator(rawImg);
+
+  return extractCroppedNormalizedDepth(
+    output.depth.data,
+    output.depth.width,
+    output.depth.height,
+    padResult.padX,
+    padResult.padY,
+    w,
+    h,
+    w,
+    h
+  );
+}
+
 ctx.onmessage = async (ev: MessageEvent<AiDepthRequest>) => {
   const msg = ev.data;
   if (msg.type !== 'estimate') return;
@@ -134,26 +168,25 @@ ctx.onmessage = async (ev: MessageEvent<AiDepthRequest>) => {
       ctx.postMessage({ type: 'progress', jobId: msg.jobId, progress, message });
     });
 
-    ctx.postMessage({ type: 'progress', jobId: msg.jobId, progress: 100 });
+    let depthField: Float32Array;
+    if (msg.seamless) {
+      const axis: SeamlessAxis = msg.seamlessAxis ?? 'xy';
+      ctx.postMessage({ type: 'progress', jobId: msg.jobId, progress: 100, message: '1/2' });
+      const passA = await runSinglePass(estimator, rgba, msg.width, msg.height, 0.125);
 
-    const padResult = msg.seamless
-      ? buildToroidalPaddedRgba(rgba, msg.width, msg.height, 0.125)
-      : { data: rgba, width: msg.width, height: msg.height, padX: 0, padY: 0 };
+      const shiftX = axis !== 'y' ? Math.floor(msg.width / 2) : 0;
+      const shiftY = axis !== 'x' ? Math.floor(msg.height / 2) : 0;
+      const shiftedRgba = shiftRgbaToroidal(rgba, msg.width, msg.height, shiftX, shiftY);
 
-    const rawImg = new RawImage(padResult.data, padResult.width, padResult.height, 4);
-    const output = await estimator(rawImg);
+      ctx.postMessage({ type: 'progress', jobId: msg.jobId, progress: 100, message: '2/2' });
+      const passB = await runSinglePass(estimator, shiftedRgba, msg.width, msg.height, 0.125);
 
-    const depthField = extractCroppedNormalizedDepth(
-      output.depth.data,
-      output.depth.width,
-      output.depth.height,
-      padResult.padX,
-      padResult.padY,
-      msg.width,
-      msg.height,
-      msg.width,
-      msg.height
-    );
+      depthField = fuseDualPassSeamlessDepth(passA, passB, msg.width, msg.height, axis);
+    } else {
+      ctx.postMessage({ type: 'progress', jobId: msg.jobId, progress: 100 });
+      const raw = await runSinglePass(estimator, rgba, msg.width, msg.height, 0);
+      depthField = normalizeDepthField(detrendDepthField(raw, msg.width, msg.height));
+    }
 
     const outBuffer = depthField.buffer as ArrayBuffer;
     ctx.postMessage(

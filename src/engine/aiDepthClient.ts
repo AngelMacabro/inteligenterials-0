@@ -1,4 +1,5 @@
 import type { AiDepthResponse } from './aiDepthWorker';
+import type { SeamlessAxis } from './types';
 
 export interface AiDepthResult {
   data: Float32Array;
@@ -57,6 +58,7 @@ export class AiDepthClient {
     width: number,
     height: number,
     seamless: boolean,
+    seamlessAxis: SeamlessAxis = 'xy',
     onProgress?: (progress: number, message?: string) => void
   ): Promise<AiDepthResult> {
     const worker = this.ensureWorker();
@@ -73,6 +75,7 @@ export class AiDepthClient {
           height,
           buffer: copy.buffer,
           seamless,
+          seamlessAxis,
         },
         [copy.buffer]
       );

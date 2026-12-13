@@ -565,6 +565,16 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       resetHint={t.params.resetHint}
                       onChange={(v) => updateHeight('aiDetailPreserve', v)}
                     />
+                    <SliderControl
+                      label={t.params.aiFlatness}
+                      value={params.height.aiFlatness}
+                      defaultValue={DEFAULT_PARAMS.height.aiFlatness}
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      resetHint={t.params.resetHint}
+                      onChange={(v) => updateHeight('aiFlatness', v)}
+                    />
                   </>
                 )}
               </div>

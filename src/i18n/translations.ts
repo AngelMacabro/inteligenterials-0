@@ -49,6 +49,7 @@ export interface TranslationDict {
     aiDepthRunning: string;
     aiDepthReady: string;
     aiDepthHint: string;
+    aiDepthStaleHint: string;
     cropMaskBtn: string;
     regionActiveBadge: string;
     resetRegionBtn: string;
@@ -139,6 +140,7 @@ export interface TranslationDict {
     detailBalance: string;
     aiDepthBlend: string;
     aiDetailPreserve: string;
+    aiFlatness: string;
     normalSection: string;
     strength: string;
     detailSharpness: string;
@@ -357,6 +359,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       aiDepthRunning: 'Infiriendo profundidad...',
       aiDepthReady: 'Altura IA activa',
       aiDepthHint: 'Separa relieve real de colores oscuros o sombras (se descarga 1 vez en caché).',
+      aiDepthStaleHint: 'Cambiaste Seamless u orientación: pulsa Recalcular IA para realinear.',
       cropMaskBtn: 'Recortar / Enmascarar',
       regionActiveBadge: 'Región activa',
       resetRegionBtn: 'Imagen original',
@@ -480,6 +483,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       detailBalance: 'Balance Detalle / Forma',
       aiDepthBlend: 'Mezcla Profundidad IA',
       aiDetailPreserve: 'Micro-Detalle Luminancia',
+      aiFlatness: 'Nivelación Perspectiva IA',
       normalSection: 'Mapa Normal Multi-Escala',
       strength: 'Fuerza / Profundidad',
       detailSharpness: 'Micro-Detalles',
@@ -696,6 +700,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       aiDepthRunning: 'Estimating depth...',
       aiDepthReady: 'AI Height active',
       aiDepthHint: 'Separates real geometry relief from dark pigments/shadows (cached locally once).',
+      aiDepthStaleHint: 'Seamless or orientation changed: click Recompute AI to realign.',
       cropMaskBtn: 'Crop / Mask Region',
       regionActiveBadge: 'Region active',
       resetRegionBtn: 'Reset to full',
@@ -819,6 +824,7 @@ export const TRANSLATIONS: Record<Language, TranslationDict> = {
       detailBalance: 'Detail / Shape Balance',
       aiDepthBlend: 'AI Depth Blend',
       aiDetailPreserve: 'Preserve Fine Detail',
+      aiFlatness: 'AI Perspective Leveling',
       normalSection: 'Multi-Scale Normal Map',
       strength: 'Strength / Depth',
       detailSharpness: 'Micro-Details',

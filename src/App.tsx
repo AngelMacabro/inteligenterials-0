@@ -21,7 +21,7 @@ import {
 import { PbrWorkerClient } from './engine/workerClient';
 import { GpuPbrEngine } from './engine/gpuPbrEngine';
 import { AiDepthClient } from './engine/aiDepthClient';
-import type { AiDepthInput } from './engine/pbrPipeline';
+import { runPreprocessStage, type AiDepthInput } from './engine/pbrPipeline';
 import { loadImageFromFile, resizeImageToRgba } from './engine/imageIO';
 import { createSampleTextureCanvas, type SampleTextureId } from './engine/sampleTextures';
 import { exportBundle, triggerDownload, type ExportBundleType } from './engine/exporters';
@@ -75,6 +75,7 @@ const StudioWorkspace: React.FC = () => {
   const [meshType, setMeshType] = useState<PreviewMeshType>('sphere');
 
   const [aiDepth, setAiDepth] = useState<AiDepthInput | null>(null);
+  const [aiPreprocessSig, setAiPreprocessSig] = useState<string | null>(null);
   const [aiStatus, setAiStatus] = useState<AiDepthStatus>({
     state: 'idle',
     progress: 0,
@@ -149,6 +150,7 @@ const StudioWorkspace: React.FC = () => {
         setSourceThumbUrl(thumb.toDataURL('image/png'));
       }
       setAiDepth(null);
+      setAiPreprocessSig(null);
       setAiStatus({ state: 'idle', progress: 0, backend: null });
     },
     []
@@ -329,6 +331,11 @@ const StudioWorkspace: React.FC = () => {
     };
   }, [sourceRgba, workResolution, params, computeEngine, aiDepth, showToast, t.toasts.gpuFallback]);
 
+  const preprocessGeoSig = useMemo(() => {
+    const p = params.preprocess;
+    return `${p.rotation90}_${p.flipX}_${p.flipY}_${p.cylindricalUnwrap.toFixed(3)}_${p.helicalShear.toFixed(3)}_${p.seamlessEnabled}_${p.seamlessMode}_${p.seamlessAxis}_${p.seamlessBlend.toFixed(3)}`;
+  }, [params.preprocess]);
+
   const handleEstimateAiDepth = useCallback(async () => {
     if (!sourceElement || !aiClientRef.current) return;
     if (aiStatus.state === 'loading' || aiStatus.state === 'running') return;
@@ -336,12 +343,27 @@ const StudioWorkspace: React.FC = () => {
     try {
       setAiStatus({ state: 'loading', progress: 5, backend: null });
       const aiSize = 512;
-      const rgba = resizeImageToRgba(sourceElement, aiSize);
+      const rawRgba = resizeImageToRgba(sourceElement, aiSize);
+      const pre = runPreprocessStage(rawRgba, aiSize, aiSize, {
+        ...params.preprocess,
+        tintStrength: 0,
+      });
+      const preRgba = new Uint8ClampedArray(aiSize * aiSize * 4);
+      for (let i = 0; i < aiSize * aiSize; i++) {
+        const i3 = i * 3;
+        const i4 = i * 4;
+        preRgba[i4] = Math.round(pre.rgb[i3] * 255);
+        preRgba[i4 + 1] = Math.round(pre.rgb[i3 + 1] * 255);
+        preRgba[i4 + 2] = Math.round(pre.rgb[i3 + 2] * 255);
+        preRgba[i4 + 3] = 255;
+      }
+      const sigAtRun = preprocessGeoSig;
       const res = await aiClientRef.current.estimateDepth(
-        rgba,
+        preRgba,
         aiSize,
         aiSize,
         params.preprocess.seamlessEnabled,
+        params.preprocess.seamlessAxis,
         (progress, message) => {
           setAiStatus({
             state: progress >= 100 ? 'running' : 'loading',
@@ -352,6 +374,7 @@ const StudioWorkspace: React.FC = () => {
         }
       );
       setAiDepth({ data: res.data, width: res.width, height: res.height });
+      setAiPreprocessSig(sigAtRun);
       setAiStatus({ state: 'ready', progress: 100, backend: res.backend });
       showToast(t.toasts.aiDepthDone);
     } catch (err) {
@@ -361,7 +384,8 @@ const StudioWorkspace: React.FC = () => {
     }
   }, [
     aiStatus.state,
-    params.preprocess.seamlessEnabled,
+    params.preprocess,
+    preprocessGeoSig,
     showToast,
     sourceElement,
     t.toasts.aiDepthDone,
@@ -370,6 +394,7 @@ const StudioWorkspace: React.FC = () => {
 
   const handleClearAiDepth = useCallback(() => {
     setAiDepth(null);
+    setAiPreprocessSig(null);
     setAiStatus({ state: 'idle', progress: 0, backend: null });
   }, []);
 
@@ -650,6 +675,7 @@ const StudioWorkspace: React.FC = () => {
           onSelectMap={handleSelectMapFromSidebar}
           aiStatus={aiStatus}
           hasAiDepth={Boolean(aiDepth)}
+          aiDepthStale={Boolean(aiDepth && aiPreprocessSig !== null && aiPreprocessSig !== preprocessGeoSig)}
           onEstimateAiDepth={() => void handleEstimateAiDepth()}
           onClearAiDepth={handleClearAiDepth}
           regionActive={regionActive}

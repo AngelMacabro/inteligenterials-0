@@ -25,7 +25,9 @@ import {
 } from '../exporters';
 import {
   buildToroidalPaddedRgba,
+  detrendDepthField,
   extractCroppedNormalizedDepth,
+  fuseDualPassSeamlessDepth,
   resampleFloatField,
 } from '../aiDepthUtils';
 import { GpuPbrEngine } from '../gpuPbrEngine';
@@ -373,6 +375,124 @@ describe('Smart PBR Processing Engine', () => {
 
     const upscaled = resampleFloatField(normalized, 16, 16, 32, 32);
     expect(upscaled.length).toBe(32 * 32);
+  });
+
+  it('detrendDepthField removes perspective tilt/bowl while keeping local relief, and fuseDualPassSeamlessDepth closes tile borders', () => {
+    const w = 32;
+    const h = 32;
+
+    // 1. Detrend removes a strong top-to-bottom + parabolic tilt ramp
+    const tilted = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) {
+      const v = 2 * ((y + 0.5) / h) - 1;
+      for (let x = 0; x < w; x++) {
+        const u = 2 * ((x + 0.5) / w) - 1;
+        const bump = x >= 12 && x < 20 && y >= 12 && y < 20 ? 0.25 : 0;
+        tilted[y * w + x] = 0.5 + 0.35 * v - 0.15 * (u * u + v * v) + bump;
+      }
+    }
+    const detrended = detrendDepthField(tilted, w, h);
+    // Corners at top vs bottom should now match closely around <= 0.05 spread
+    expect(Math.abs(detrended[1 * w + 1] - detrended[(h - 2) * w + 1])).toBeLessThan(0.05);
+    // Centered bump remains distinctly higher than surrounding background
+    expect(detrended[16 * w + 16] - detrended[2 * w + 16]).toBeGreaterThan(0.18);
+
+    // 2. Dual-pass fusion eliminates opposite tilts + affine mismatch & guarantees exact toroidal seam equality
+    const trueRelief = (x: number, y: number): number =>
+      Math.sin((2 * Math.PI * x) / w) * Math.cos((2 * Math.PI * y) / h);
+
+    const passA = new Float32Array(w * h);
+    const passB = new Float32Array(w * h);
+    const halfW = Math.floor(w / 2);
+    const halfH = Math.floor(h / 2);
+
+    for (let y = 0; y < h; y++) {
+      const v = 2 * ((y + 0.5) / h) - 1;
+      for (let x = 0; x < w; x++) {
+        const u = 2 * ((x + 0.5) / w) - 1;
+        passA[y * w + x] = 0.4 * trueRelief(x, y) + 0.45 * v + 0.2 * u + 0.5;
+        const sx = (x + halfW) % w;
+        const sy = (y + halfH) % h;
+        // Different scale, offset & inverted camera tilt in shifted pass B
+        passB[y * w + x] = 0.7 * trueRelief(sx, sy) - 0.35 * v + 0.1 * u * u + 0.2;
+      }
+    }
+
+    const fusedXy = fuseDualPassSeamlessDepth(passA, passB, w, h, 'xy');
+    for (let y = 0; y < h; y++) {
+      expect(Math.abs(fusedXy[y * w] - fusedXy[y * w + w - 1])).toBeLessThan(1e-4);
+    }
+    for (let x = 0; x < w; x++) {
+      expect(Math.abs(fusedXy[x] - fusedXy[(h - 1) * w + x])).toBeLessThan(1e-4);
+    }
+
+    // 3. 1D seamlessAxis='y' closes top-bottom seam while preserving horizontal variation
+    const passBY = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const sy = (y + halfH) % h;
+        passBY[y * w + x] = 0.5 * trueRelief(x, sy) + 0.1 * ((x + 0.5) / w);
+      }
+    }
+    const fusedY = fuseDualPassSeamlessDepth(passA, passBY, w, h, 'y');
+    for (let x = 0; x < w; x++) {
+      expect(Math.abs(fusedY[x] - fusedY[(h - 1) * w + x])).toBeLessThan(1e-4);
+    }
+  });
+
+  it('aiFlatness levels macro brightness ramps in AI depth while keeping local stones crisp', () => {
+    const w = 48;
+    const h = 48;
+    const flatGray = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      flatGray[i * 4] = 128;
+      flatGray[i * 4 + 1] = 128;
+      flatGray[i * 4 + 2] = 128;
+      flatGray[i * 4 + 3] = 255;
+    }
+
+    const aiField = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) {
+      const macro = 0.45 + 0.35 * Math.sin((2 * Math.PI * y) / h);
+      for (let x = 0; x < w; x++) {
+        const localBump = x >= 20 && x < 28 && y >= 20 && y < 28 ? 0.18 : 0;
+        aiField[y * w + x] = macro + localBump;
+      }
+    }
+
+    const unflatParams = cloneParams(DEFAULT_PARAMS);
+    unflatParams.preprocess.seamlessEnabled = false;
+    unflatParams.preprocess.delightStrength = 0;
+    unflatParams.height.aiDepthBlend = 1.0;
+    unflatParams.height.aiFlatness = 0.0;
+    unflatParams.height.contrast = 1.0;
+
+    const flatParams = cloneParams(unflatParams);
+    flatParams.height.aiFlatness = 0.95;
+
+    const rawMaps = generatePbrMaps(flatGray, w, h, unflatParams, undefined, {
+      data: aiField,
+      width: w,
+      height: h,
+    });
+    const leveledMaps = generatePbrMaps(flatGray, w, h, flatParams, undefined, {
+      data: aiField,
+      width: w,
+      height: h,
+    });
+
+    const peakY = Math.round(h * 0.25);
+    const troughY = Math.round(h * 0.75);
+    const rawSpread = Math.abs(
+      rawMaps.heightMap[(peakY * w + 4) * 4] - rawMaps.heightMap[(troughY * w + 4) * 4]
+    );
+    const leveledSpread = Math.abs(
+      leveledMaps.heightMap[(peakY * w + 4) * 4] - leveledMaps.heightMap[(troughY * w + 4) * 4]
+    );
+    expect(leveledSpread).toBeLessThan(rawSpread * 0.45);
+    expect(
+      leveledMaps.heightMap[(24 * w + 24) * 4] - leveledMaps.heightMap[(24 * w + 10) * 4]
+    ).toBeGreaterThan(20);
   });
 
   it('AI depth fusion in generatePbrMaps blends semantic depth and invalidates cache cleanly', () => {

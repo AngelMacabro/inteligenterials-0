@@ -608,12 +608,21 @@ export function runGeometryStage(
     useAiDepth && aiDepth
       ? resampleFloatField(aiDepth.data, aiDepth.width, aiDepth.height, w, h)
       : null;
+  const aiFlatness = clamp01(heightParams.aiFlatness ?? 0);
+  const aiBroad =
+    aiResampled && aiFlatness > 0.001
+      ? toroidalBoxBlur(aiResampled, w, h, Math.max(4, Math.round(Math.min(w, h) / 10)), 2)
+      : null;
 
   for (let i = 0; i < count; i++) {
     const fineDetail = smoothedBase[i] - broadBase[i];
     let balanced = lerp(broadBase[i], smoothedBase[i] + fineDetail * 0.45, detailBalance);
     if (aiResampled) {
       let aiVal = aiResampled[i];
+      if (aiBroad) {
+        const leveled = clamp01(0.5 + (aiVal - aiBroad[i]) * 1.45);
+        aiVal = lerp(aiVal, leveled, aiFlatness);
+      }
       if (heightParams.invert) {
         aiVal = 1 - aiVal;
       }

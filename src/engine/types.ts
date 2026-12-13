@@ -34,6 +34,7 @@ export interface HeightParams {
   detailBalance: number;
   aiDepthBlend: number;
   aiDetailPreserve: number;
+  aiFlatness: number;
 }
 
 export interface NormalParams {

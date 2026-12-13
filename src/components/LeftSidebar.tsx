@@ -99,6 +99,7 @@ interface LeftSidebarProps {
   onSelectMap: (ch: MapChannel) => void;
   aiStatus: AiDepthStatus;
   hasAiDepth: boolean;
+  aiDepthStale?: boolean;
   onEstimateAiDepth: () => void;
   onClearAiDepth: () => void;
   regionActive: boolean;
@@ -126,6 +127,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   onSelectMap,
   aiStatus,
   hasAiDepth,
+  aiDepthStale,
   onEstimateAiDepth,
   onClearAiDepth,
   regionActive,
@@ -294,7 +296,9 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                   <span className="truncate">
                     {aiStatus.state === 'loading'
                       ? `${t.left.aiDepthLoading} ${aiStatus.progress}%`
-                      : t.left.aiDepthRunning}
+                      : aiStatus.message
+                        ? `${t.left.aiDepthRunning} (${aiStatus.message})`
+                        : t.left.aiDepthRunning}
                   </span>
                 </>
               ) : (
@@ -329,6 +333,9 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
           )}
 
           <p className="text-[10px] text-slate-500 leading-snug">{t.left.aiDepthHint}</p>
+          {aiDepthStale && hasAiDepth && (
+            <p className="text-[10px] text-amber-300 leading-snug">{t.left.aiDepthStaleHint}</p>
+          )}
         </div>
       </div>
 
