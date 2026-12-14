@@ -20,6 +20,8 @@ import {
   serializePresetJson,
 } from '../presets';
 import {
+  bakeUvTransformForGltf,
+  convertNormalRgbaToOpenGl,
   generateBlenderScript,
   generateGodotRotatedShader,
   generateGodotTres,
@@ -1170,5 +1172,70 @@ describe('Exporters & Preset Serialization', () => {
     expect(parsed.name).toBe('Mossy Rock');
     expect(parsed.params.normal.strength).toBeCloseTo(4.2, 4);
     expect(parsed.params.smart.mossAmount).toBeCloseTo(0.65, 4);
+  });
+
+  it('bakeUvTransformForGltf converts Three.js flipY+center+S*R UV transforms into native glTF UVs', () => {
+    const src = new THREE.PlaneGeometry(1, 1, 1, 1);
+    src.setAttribute('tangent', new THREE.BufferAttribute(new Float32Array(16), 4));
+    const origUvBefore = Array.from(src.getAttribute('uv').array);
+
+    // 1. Identity transform flips V (1 - v) for flipY=false glTF images, mirrors uv1, strips stale tangents
+    const bakedIdentity = bakeUvTransformForGltf(src, { scaleU: 1, scaleV: 1, rotationDeg: 0 });
+    expect(bakedIdentity.getAttribute('tangent')).toBeUndefined();
+    expect(Array.from(src.getAttribute('uv').array)).toEqual(origUvBefore);
+
+    const srcUv = src.getAttribute('uv');
+    const idUv = bakedIdentity.getAttribute('uv');
+    const idUv1 = bakedIdentity.getAttribute('uv1');
+    for (let i = 0; i < srcUv.count; i++) {
+      expect(idUv.getX(i)).toBeCloseTo(srcUv.getX(i), 5);
+      expect(idUv.getY(i)).toBeCloseTo(1.0 - srcUv.getY(i), 5);
+      expect(idUv1.getX(i)).toBeCloseTo(idUv.getX(i), 5);
+      expect(idUv1.getY(i)).toBeCloseTo(idUv.getY(i), 5);
+    }
+
+    // 2. Anisotropic rope transform (U=1x, V=12x, Rot=91 deg) matches Matrix3.setUvTransform exactly
+    const repU = 1;
+    const repV = 12;
+    const rotDeg = 91;
+    const bakedRope = bakeUvTransformForGltf(src, {
+      scaleU: repU,
+      scaleV: repV,
+      rotationDeg: rotDeg,
+    });
+    const uvMat = new THREE.Matrix3().setUvTransform(
+      0,
+      0,
+      repU,
+      repV,
+      (rotDeg * Math.PI) / 180,
+      0.5,
+      0.5
+    );
+    const ropeUv = bakedRope.getAttribute('uv');
+    const pt = new THREE.Vector2();
+    for (let i = 0; i < srcUv.count; i++) {
+      pt.set(srcUv.getX(i), srcUv.getY(i)).applyMatrix3(uvMat);
+      expect(ropeUv.getX(i)).toBeCloseTo(pt.x, 5);
+      expect(ropeUv.getY(i)).toBeCloseTo(1.0 - pt.y, 5);
+    }
+
+    src.dispose();
+    bakedIdentity.dispose();
+    bakedRope.dispose();
+  });
+
+  it('convertNormalRgbaToOpenGl keeps OpenGL as-is and flips green channel for DirectX without mutating input', () => {
+    const src = new Uint8ClampedArray([128, 40, 255, 255, 100, 200, 240, 255]);
+    const ogl = convertNormalRgbaToOpenGl(src, 'opengl');
+    expect(ogl).toBe(src);
+
+    const dx = convertNormalRgbaToOpenGl(src, 'directx');
+    expect(dx).not.toBe(src);
+    expect(dx[0]).toBe(128);
+    expect(dx[1]).toBe(215);
+    expect(dx[2]).toBe(255);
+    expect(dx[5]).toBe(55);
+    expect(src[1]).toBe(40);
   });
 });

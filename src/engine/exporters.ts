@@ -9,6 +9,7 @@ import type {
   ExportOptions,
   GeneratedMaps,
   MaterialParams,
+  NormalFormat,
   PreviewMeshType,
 } from './types';
 
@@ -954,6 +955,68 @@ export function rgbaToBlob(
   });
 }
 
+export interface GlbUvTransform {
+  scaleU: number;
+  scaleV: number;
+  rotationDeg: number;
+}
+
+/**
+ * Ensures normal RGBA buffer follows glTF 2.0 mandatory OpenGL (+Y) tangent-space convention.
+ */
+export function convertNormalRgbaToOpenGl(
+  normalRgba: Uint8ClampedArray,
+  format: NormalFormat
+): Uint8ClampedArray {
+  if (format !== 'directx') {
+    return normalRgba;
+  }
+  const out = new Uint8ClampedArray(normalRgba);
+  for (let i = 1; i < out.length; i += 4) {
+    out[i] = 255 - out[i];
+  }
+  return out;
+}
+
+/**
+ * Bakes Three.js DataTexture UV transforms (flipY=true, center=(0.5,0.5), rotation then repeat)
+ * directly into glTF 2.0 TEXCOORD_0/1 (flipY=false) so Blender/Godot match Viewport3D pixel-for-pixel.
+ */
+export function bakeUvTransformForGltf(
+  geometry: THREE.BufferGeometry,
+  uvTransform?: GlbUvTransform
+): THREE.BufferGeometry {
+  const geo = geometry.clone();
+  if (!geo.getAttribute('normal')) {
+    geo.computeVertexNormals();
+  }
+  if (geo.getAttribute('tangent')) {
+    geo.deleteAttribute('tangent');
+  }
+
+  const uv = geo.getAttribute('uv');
+  if (uv) {
+    const repU = uvTransform?.scaleU ?? 1;
+    const repV = uvTransform?.scaleV ?? 1;
+    const rotRad = ((uvTransform?.rotationDeg ?? 0) * Math.PI) / 180;
+    const uvMat = new THREE.Matrix3().setUvTransform(0, 0, repU, repV, rotRad, 0.5, 0.5);
+    const baked = new Float32Array(uv.count * 2);
+    const pt = new THREE.Vector2();
+
+    for (let i = 0; i < uv.count; i++) {
+      pt.set(uv.getX(i), uv.getY(i)).applyMatrix3(uvMat);
+      baked[i * 2] = pt.x;
+      baked[i * 2 + 1] = 1.0 - pt.y;
+    }
+
+    const bakedAttr = new THREE.BufferAttribute(baked, 2);
+    geo.setAttribute('uv', bakedAttr);
+    geo.setAttribute('uv1', bakedAttr.clone());
+  }
+
+  return geo;
+}
+
 function buildExportGeometry(
   meshType: PreviewMeshType,
   customGeometry?: THREE.BufferGeometry | null
@@ -980,6 +1043,25 @@ function buildExportGeometry(
     case 'cylinder':
       geo = new THREE.CylinderGeometry(0.82, 0.82, 1.7, 64, 32);
       break;
+    case 'rope': {
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.18, -1.28, 0.08),
+        new THREE.Vector3(0.18, -0.45, -0.06),
+        new THREE.Vector3(-0.16, 0.42, -0.04),
+        new THREE.Vector3(0.18, 1.28, 0.08),
+      ]);
+      geo = new THREE.TubeGeometry(curve, 180, 0.24, 36, false);
+      const tubeUv = geo.getAttribute('uv');
+      if (tubeUv) {
+        for (let i = 0; i < tubeUv.count; i++) {
+          const u = tubeUv.getX(i);
+          const v = tubeUv.getY(i);
+          tubeUv.setXY(i, v, u);
+        }
+        tubeUv.needsUpdate = true;
+      }
+      break;
+    }
     case 'torusKnot':
       geo = new THREE.TorusKnotGeometry(0.62, 0.22, 160, 32);
       break;
@@ -995,41 +1077,34 @@ function buildExportGeometry(
   return geo;
 }
 
-export interface GlbUvTransform {
-  scaleU: number;
-  scaleV: number;
-  rotationDeg: number;
-}
-
 export async function generateGlbBlob(
   materialName: string,
   maps: GeneratedMaps,
   meshType: PreviewMeshType = 'sphere',
   emissiveIntensity = 1.0,
   customGeometry?: THREE.BufferGeometry | null,
-  uvTransform?: GlbUvTransform
+  uvTransform?: GlbUvTransform,
+  normalFormat: NormalFormat = 'opengl'
 ): Promise<Blob> {
   const safeName = sanitizeMaterialName(materialName);
   const w = maps.width;
   const h = maps.height;
 
-  const repU = uvTransform?.scaleU ?? 1;
-  const repV = uvTransform?.scaleV ?? 1;
-  const rotRad = ((uvTransform?.rotationDeg ?? 0) * Math.PI) / 180;
-
   const configureTex = (tex: THREE.CanvasTexture, srgb: boolean) => {
+    tex.flipY = false;
     tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(repU, repV);
-    tex.center.set(0.5, 0.5);
-    tex.rotation = rotRad;
+    tex.repeat.set(1, 1);
+    tex.offset.set(0, 0);
+    tex.rotation = 0;
     tex.needsUpdate = true;
     return tex;
   };
 
+  const openGlNormal = convertNormalRgbaToOpenGl(maps.normal, normalFormat);
   const albedoTex = configureTex(new THREE.CanvasTexture(rgbaToCanvas(maps.albedo, w, h)), true);
-  const normalTex = configureTex(new THREE.CanvasTexture(rgbaToCanvas(maps.normal, w, h)), false);
+  const normalTex = configureTex(new THREE.CanvasTexture(rgbaToCanvas(openGlNormal, w, h)), false);
   const ormTex = configureTex(new THREE.CanvasTexture(rgbaToCanvas(maps.orm, w, h)), false);
 
   let emissiveTex: THREE.CanvasTexture | null = null;
@@ -1047,6 +1122,7 @@ export async function generateGlbBlob(
     roughness: 1.0,
     metalness: 1.0,
     aoMapIntensity: 1.0,
+    side: THREE.DoubleSide,
     alphaTest: maps.hasAlpha ? 0.5 : 0,
     ...(emissiveTex
       ? {
@@ -1057,7 +1133,9 @@ export async function generateGlbBlob(
       : {}),
   });
 
-  const geometry = buildExportGeometry(meshType, customGeometry);
+  const baseGeo = buildExportGeometry(meshType, customGeometry);
+  const geometry = bakeUvTransformForGltf(baseGeo, uvTransform);
+  baseGeo.dispose();
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = `${safeName}_preview`;
 
@@ -1130,7 +1208,8 @@ export async function exportBundle(
       meshType,
       params.emissive.intensity,
       customGeometry,
-      uvTransform
+      uvTransform,
+      options.normalFormat
     );
     triggerDownload(glb, `${safeName}.glb`);
     return;
@@ -1284,7 +1363,8 @@ export async function exportBundle(
       meshType,
       params.emissive.intensity,
       customGeometry,
-      uvTransform
+      uvTransform,
+      options.normalFormat
     );
     zip.file(`${safeName}.glb`, glb);
   }
